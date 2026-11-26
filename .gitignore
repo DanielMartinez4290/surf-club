@@ -40,3 +40,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Android / Google Play secrets
+google-services.json
+google-play-service-account.json

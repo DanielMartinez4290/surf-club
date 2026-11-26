@@ -23,7 +23,10 @@ module.exports = {
       [
         'expo-notifications',
         {
-          icon: './assets/icon.png',
+          // Android draws the status-bar notification icon as a white silhouette, so it needs the
+          // monochrome (transparent background) icon; the full-colour icon would show as a white square.
+          icon: './assets/android-icon-monochrome.png',
+          color: '#0F2C38',
         },
       ],
       [
@@ -42,6 +45,13 @@ module.exports = {
           locationAlwaysAndWhenInUsePermission:
             'Wakesurf Club uses your location to show outings near you and, when you turn on "On my way", to show members of that outing and club admins where you are.',
           isIosBackgroundLocationEnabled: true,
+          // Android: "On my way" keeps sending location through a foreground service (with its
+          // persistent notification), started while the app is open. That needs only the
+          // while-in-use permission, so we don't request ACCESS_BACKGROUND_LOCATION, which
+          // Google Play only allows after a separate review.
+          isAndroidBackgroundLocationEnabled: false,
+          isAndroidForegroundServiceEnabled: true,
+          androidForegroundServiceIcon: './assets/android-icon-monochrome.png',
         },
       ],
       [
@@ -66,6 +76,15 @@ module.exports = {
     },
     android: {
       package: 'com.surfclub.app',
+      // Firebase config for push notifications (FCM). Locally: ./google-services.json (gitignored).
+      // On EAS: a file env var named GOOGLE_SERVICES_JSON.
+      googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? './google-services.json',
+      config: {
+        // react-native-maps uses Google Maps on Android, which needs an API key (EAS env var).
+        googleMaps: {
+          apiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY,
+        },
+      },
       adaptiveIcon: {
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',

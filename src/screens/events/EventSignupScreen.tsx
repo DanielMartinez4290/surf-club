@@ -30,6 +30,8 @@ const ROSTER_AVATAR = 88;
 export const EventSignupScreen = ({ navigation, route }: { navigation: any; route: any }) => {
   const { eventId } = route.params;
   const { user } = useAuth();
+  // Signed out = guest browsing: outing details only. Who's going, joining, chat and reporting need an account.
+  const isGuest = !user;
   // const { initPaymentSheet, presentPaymentSheet } = useStripe(); // Stripe disabled — see handleJoin
 
   const [event, setEvent] = useState<SurfEvent | null>(null);
@@ -45,11 +47,11 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   const load = useCallback(async () => {
     const [eventData, signupData] = await Promise.all([
       apiGetEvent(eventId),
-      apiGetEventSignups(eventId),
+      isGuest ? Promise.resolve([]) : apiGetEventSignups(eventId),
     ]);
     setEvent(eventData);
     setSignups(signupData);
-  }, [eventId]);
+  }, [eventId, isGuest]);
 
   useEffect(() => {
     load();
@@ -142,7 +144,9 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
 
   if (!event) return null;
 
-  const isFull = signups.length >= event.number_of_spots;
+  // Guests don't load the roster, so they go by the count the outing itself reports.
+  const spotsTaken = isGuest ? event.spots_taken : signups.length;
+  const isFull = spotsTaken >= event.number_of_spots;
   // Going list with the outing's owner always first (shown even if they never tapped I'm Going),
   // then everyone else in signup order. Display only: spots taken still counts real signups.
   const ownerSignup = signups.find((s) => s.user_id === event.user_id);
@@ -179,6 +183,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             {event.organizer && (
               <TouchableOpacity
                 style={styles.organizer}
+                disabled={isGuest}
                 onPress={() =>
                   navigation.navigate('UserProfile', {
                     userId: event.organizer!.id,
@@ -217,7 +222,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
               <View style={styles.metaRow}>
                 <Ionicons name="people-outline" size={16} color={colors.ocean} />
                 <Text style={styles.metaText}>
-                  {signups.length}/{event.number_of_spots} spots taken
+                  {spotsTaken}/{event.number_of_spots} spots taken
                 </Text>
               </View>
               <View style={styles.metaRow}>
@@ -229,7 +234,19 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
 
           <Text style={styles.description}>{event.description}</Text>
 
-          {!isOrganizer && !mySignup && (
+          {isGuest && (
+            <>
+              <Button
+                title={isFull ? 'Outing Full' : 'Sign in to join'}
+                onPress={() => navigation.navigate('Welcome')}
+                disabled={isFull}
+                style={styles.spaced}
+              />
+              {!isFull && <Text style={styles.notCharged}>A free account lets the host know you're coming.</Text>}
+            </>
+          )}
+
+          {!isGuest && !isOrganizer && !mySignup && (
             <>
               <Button
                 title={isFull ? 'Outing Full' : "I'm Going"}
@@ -243,35 +260,39 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
           )}
 
           <Text style={styles.rosterHeading}>Going</Text>
-          <FlatList
-            style={styles.indented}
-            data={roster}
-            keyExtractor={(item) => String(item.id)}
-            scrollEnabled={false}
-            numColumns={3}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.rosterRow}
-                disabled={!item.user}
-                onPress={() =>
-                  item.user &&
-                  navigation.navigate('UserProfile', {
-                    userId: item.user.id,
-                    firstName: item.user.first_name,
-                    image: item.user.images.image_1,
-                  })
-                }
-              >
-                {item.user?.images.image_1 ? (
-                  <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
-                ) : (
-                  <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
-                )}
-                <Text style={styles.rosterName}>{item.user?.first_name}</Text>
-              </TouchableOpacity>
-            )}
-            ListEmptyComponent={<Text style={styles.emptyRoster}>No one is going yet.</Text>}
-          />
+          {isGuest ? (
+            <Text style={[styles.emptyRoster, styles.indented]}>Sign in to see who's going.</Text>
+          ) : (
+            <FlatList
+              style={styles.indented}
+              data={roster}
+              keyExtractor={(item) => String(item.id)}
+              scrollEnabled={false}
+              numColumns={3}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.rosterRow}
+                  disabled={!item.user}
+                  onPress={() =>
+                    item.user &&
+                    navigation.navigate('UserProfile', {
+                      userId: item.user.id,
+                      firstName: item.user.first_name,
+                      image: item.user.images.image_1,
+                    })
+                  }
+                >
+                  {item.user?.images.image_1 ? (
+                    <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
+                  ) : (
+                    <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
+                  )}
+                  <Text style={styles.rosterName}>{item.user?.first_name}</Text>
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={<Text style={styles.emptyRoster}>No one is going yet.</Text>}
+            />
+          )}
 
           {(mySignup || isOrganizer) && (sharingHere || shareWindow(event).isOpen) && (
             <TouchableOpacity
@@ -305,7 +326,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             <Button title="Cancel My Spot" variant="danger" onPress={handleLeave} style={styles.spaced} />
           )}
 
-          {!isOrganizer && (
+          {!isGuest && !isOrganizer && (
             <TouchableOpacity
               style={styles.reportLink}
               onPress={() => promptReport('event', event.id, 'Outing')}

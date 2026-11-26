@@ -8,6 +8,10 @@ export type AuthStackParamList = {
   Register: { verifiedPhoneNumber?: string } | undefined;
   PhoneSignIn: undefined;
   VerifyCode: { countryCode: string; phoneNumber: string };
+  // Guest browsing: no account needed (App Store guideline 5.1.1(v)).
+  Outings: undefined;
+  EventSignup: { eventId: number };
+  About: undefined;
 };
 
 export type AppTabParamList = {

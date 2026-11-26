@@ -17,10 +17,14 @@ import MapView, { Callout, Marker } from 'react-native-maps';
 import { type Coords, distanceMiles, formatMiles, getCurrentCoords, hasCoords } from '../../location/geo';
 import { parseEventTime } from '../../utils/eventTime';
 import { apiGetEvents } from '../../api/events';
+import { useAuth } from '../../context/AuthContext';
 import { colors, layout, radii, spacing, typography } from '../../theme';
 import type { SurfEvent } from '../../types';
 
 export const EventsScreen = ({ navigation }: { navigation: any }) => {
+  // Signed out, this is the guest "Browse outings" screen: no creating outings, and a way back to sign in.
+  const { user } = useAuth();
+  const isGuest = !user;
   const [events, setEvents] = useState<SurfEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -127,7 +131,14 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Outings</Text>
+        <View style={[styles.titleRow, isGuest && styles.titleRowGuest]}>
+          {isGuest && (
+            <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={28} color={colors.ocean} />
+            </TouchableOpacity>
+          )}
+          <Text style={styles.headerTitle}>Outings</Text>
+        </View>
         <View style={styles.headerButtons}>
           <TouchableOpacity
             onPress={() => setView(view === 'list' ? 'map' : 'list')}
@@ -136,9 +147,15 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
           >
             <Ionicons name={view === 'list' ? 'map-outline' : 'list'} size={20} color={colors.ocean} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addButton}>
-            <Ionicons name="add" size={22} color={colors.white} />
-          </TouchableOpacity>
+          {isGuest ? (
+            <TouchableOpacity onPress={() => navigation.navigate('Welcome')} style={styles.signInButton}>
+              <Text style={styles.signInText}>Sign in to join</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addButton}>
+              <Ionicons name="add" size={22} color={colors.white} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -208,7 +225,9 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons name="boat-outline" size={56} color={colors.border} />
-              <Text style={styles.emptyText}>No outings yet. Be the first to create one.</Text>
+              <Text style={styles.emptyText}>
+                {isGuest ? 'No upcoming outings right now. Check back soon.' : 'No outings yet. Be the first to create one.'}
+              </Text>
             </View>
           }
         />
@@ -243,7 +262,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
   },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  titleRowGuest: { marginLeft: -spacing.sm },
   headerTitle: { ...typography.title, fontSize: 24 },
+  signInButton: {
+    height: 40,
+    paddingHorizontal: spacing.md,
+    borderRadius: 20,
+    backgroundColor: colors.ocean,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signInText: { color: colors.white, fontWeight: '700' },
   headerButtons: { flexDirection: 'row', gap: spacing.sm },
   secondaryButton: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
   chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },

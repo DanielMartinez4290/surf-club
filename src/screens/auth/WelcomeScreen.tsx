@@ -93,6 +93,28 @@ export const WelcomeScreen = ({ navigation }: Props) => {
             style={[styles.pill, styles.spaced]}
             onPress={() => continueTo('Register')}
           />
+          {/* Browsing needs no account or terms checkbox (App Store guideline 5.1.1(v)). */}
+          <View style={styles.guestRow}>
+            <TouchableOpacity
+              style={styles.guestLink}
+              onPress={() => navigation.navigate('Outings')}
+              accessibilityRole="button"
+              hitSlop={8}
+            >
+              <Ionicons name="boat-outline" size={16} color={colors.white} />
+              <Text style={styles.guestLinkText}>Browse outings</Text>
+            </TouchableOpacity>
+            <Text style={styles.guestDot}>·</Text>
+            <TouchableOpacity
+              style={styles.guestLink}
+              onPress={() => navigation.navigate('About')}
+              accessibilityRole="button"
+              hitSlop={8}
+            >
+              <Ionicons name="information-circle-outline" size={16} color={colors.white} />
+              <Text style={styles.guestLinkText}>About the club</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </SafeAreaView>
     </View>
@@ -109,4 +131,8 @@ const styles = StyleSheet.create({
   termsLink: { fontWeight: '700', textDecorationLine: 'underline' },
   pill: { width: '100%', borderRadius: radii.pill },
   spaced: { marginTop: spacing.md },
+  guestRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md },
+  guestLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: spacing.xs },
+  guestLinkText: { color: colors.white, fontSize: 15, fontWeight: '700', textDecorationLine: 'underline' },
+  guestDot: { color: colors.white, fontSize: 15 },
 });

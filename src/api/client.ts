@@ -2,12 +2,26 @@ import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { env } from '../config/env';
 
-const TOKEN_KEY = 'surf_club_atx_token';
+const TOKEN_KEY = 'wakesurf_club_token';
+// Key used before the rename; read once and moved so existing installs stay signed in.
+const LEGACY_TOKEN_KEY = 'surf_club_atx_token';
 
 export const tokenStore = {
-  get: () => SecureStore.getItemAsync(TOKEN_KEY),
+  get: async () => {
+    const token = await SecureStore.getItemAsync(TOKEN_KEY);
+    if (token) return token;
+    const legacy = await SecureStore.getItemAsync(LEGACY_TOKEN_KEY);
+    if (legacy) {
+      await SecureStore.setItemAsync(TOKEN_KEY, legacy);
+      await SecureStore.deleteItemAsync(LEGACY_TOKEN_KEY);
+    }
+    return legacy;
+  },
   set: (token: string) => SecureStore.setItemAsync(TOKEN_KEY, token),
-  clear: () => SecureStore.deleteItemAsync(TOKEN_KEY),
+  clear: async () => {
+    await SecureStore.deleteItemAsync(TOKEN_KEY);
+    await SecureStore.deleteItemAsync(LEGACY_TOKEN_KEY);
+  },
 };
 
 export const api = axios.create({

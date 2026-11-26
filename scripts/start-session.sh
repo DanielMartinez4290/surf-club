@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-SIM_NAME="${SIM_NAME:-iPhone 14 Pro}"
+SIM_NAME="${SIM_NAME:-iPhone 17 Pro}"
 AWS_REGION="us-east-1"
 TUNNEL_TARGET="i-0667b765ea308d425"
 TUNNEL_LOCAL_PORT=13306
@@ -24,7 +24,7 @@ trap cleanup EXIT INT TERM
 # 1. Simulator
 echo "==> Booting simulator: $SIM_NAME"
 xcrun simctl boot "$SIM_NAME" 2>/dev/null || true   # no-op if already booted
-open -a Simulator
+open -a "$(xcode-select -p)/Applications/Simulator.app"
 # boot returns before iOS is ready; wait so Expo's openurl doesn't time out on a cold boot
 xcrun simctl bootstatus "$SIM_NAME" -b >/dev/null
 

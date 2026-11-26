@@ -5,7 +5,7 @@ import { apiGetEvents } from '../api/events';
 import type { RootStackParamList } from './types';
 
 // Dev-only links for driving the app from the terminal (e.g. App Store screenshots):
-//   xcrun simctl openurl booted surfclubatx://dev/profile   (also: events, messages, event, admin)
+//   xcrun simctl openurl booted wakesurfclub://dev/profile   (also: events, messages, event, admin)
 // "event" opens the first outing's details. Never registered in release builds.
 export const useDevScreenLinks = (
   navigationRef: NavigationContainerRefWithCurrent<RootStackParamList>,
@@ -15,7 +15,7 @@ export const useDevScreenLinks = (
     if (!__DEV__ || !enabled) return;
 
     const handle = async ({ url }: { url: string }) => {
-      const match = /^surfclubatx:\/\/dev\/(\w+)/.exec(url);
+      const match = /^wakesurfclub:\/\/dev\/(\w+)/.exec(url);
       if (!match || !navigationRef.isReady()) return;
       const target = match[1];
 

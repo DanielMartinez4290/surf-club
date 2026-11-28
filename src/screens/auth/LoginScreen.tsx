@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackButton } from '../../components/BackButton';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -46,6 +46,14 @@ export const LoginScreen = ({ navigation }: Props) => {
           />
           <TextField label="Password" secureTextEntry value={password} onChangeText={setPassword} />
           <Button title="Sign In" onPress={handleLogin} loading={loading} style={styles.spaced} />
+          <Pressable
+            onPress={() => navigation.navigate('ForgotPassword', { email: email.trim() || undefined })}
+            style={styles.forgot}
+            hitSlop={8}
+            accessibilityRole="link"
+          >
+            <Text style={styles.forgotText}>Forgot password?</Text>
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -57,4 +65,6 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingTop: spacing.md },
   heading: { ...typography.title, marginBottom: spacing.lg },
   spaced: { marginTop: spacing.sm },
+  forgot: { alignSelf: 'center', marginTop: spacing.lg },
+  forgotText: { color: colors.ocean, fontSize: 15, fontWeight: '700' },
 });

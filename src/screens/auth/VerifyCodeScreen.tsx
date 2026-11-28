@@ -32,7 +32,10 @@ export const VerifyCodeScreen = ({ navigation, route }: Props) => {
 
       if (result.verification_status === 'Verified') {
         // Phone confirmed but no account exists yet — finish signup with it pre-filled.
-        navigation.replace('Register', { verifiedPhoneNumber: phoneNumber });
+        navigation.replace('Register', {
+          verifiedPhoneNumber: phoneNumber,
+          phoneVerificationToken: result.phone_verification_token,
+        });
         return;
       }
 

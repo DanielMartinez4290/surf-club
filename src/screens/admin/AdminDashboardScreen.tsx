@@ -167,15 +167,15 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
     const event = ownerEvent;
     if (!event) return;
     const name = member.id === user?.id ? 'yourself' : `${member.first_name} ${member.last_name ?? ''}`.trim();
-    Alert.alert('Add Going', `Add ${name} as going to "${event.title}"? They'll get a notification.`, [
+    const add = (notify: boolean) => {
+      setOwnerEvent(null);
+      runEventAction(event.id, () => apiAdminAddEventSignup(event.id, member.id, { notify }), 'Could not add member');
+    };
+    // Notifying lets them (and everyone else going) know; adding quietly suits setting up an outing.
+    Alert.alert('Add Going', `Add ${name} as going to "${event.title}"?`, [
+      { text: 'Add and Notify', onPress: () => add(true) },
+      { text: 'Add Without Notifying', onPress: () => add(false) },
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Add',
-        onPress: () => {
-          setOwnerEvent(null);
-          runEventAction(event.id, () => apiAdminAddEventSignup(event.id, member.id), 'Could not add member');
-        },
-      },
     ]);
   };
 

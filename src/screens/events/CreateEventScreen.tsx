@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackButton } from '../../components/BackButton';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { EndTimeField, endTimeForSave } from '../../components/EndTimeField';
+import { StartDateTimeField } from '../../components/StartDateTimeField';
 import dayjs from 'dayjs';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
@@ -26,7 +27,7 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [startTime, setStartTime] = useState(new Date());
-  const [showPicker, setShowPicker] = useState(false);
+  const [endTime, setEndTime] = useState<Date | null>(null);
   const [numberOfSpots, setNumberOfSpots] = useState('');
   const [price, setPrice] = useState('0');
   const [saving, setSaving] = useState(false);
@@ -57,6 +58,11 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
       Alert.alert('Missing info', 'Fill in title, description, location, and number of spots.');
       return;
     }
+    const endTimeValue = endTimeForSave(startTime, endTime);
+    if (endTimeValue === 'before-start') {
+      Alert.alert('Check the end time', 'The end time needs to be after the start time.');
+      return;
+    }
     setSaving(true);
     try {
       // No pin dropped? Look up the address (or the location name) so the outing still shows up on the map.
@@ -71,7 +77,7 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
         longitude: coords?.longitude ?? null,
         picture_url: pictureUrl,
         start_time: dayjs(startTime).format('YYYY-MM-DD HH:mm:ss'),
-        end_time: null,
+        end_time: endTimeValue,
         number_of_spots: spots,
         price: parseFloat(price) || 0,
       });
@@ -117,20 +123,8 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
           />
           <LocationPinPicker place={address.trim() || location} value={pin} onChange={setPin} />
 
-          <TouchableOpacity style={styles.dateButton} onPress={() => setShowPicker(true)}>
-            <Text style={styles.dateLabel}>Date &amp; Time</Text>
-            <Text style={styles.dateValue}>{dayjs(startTime).format('MMM D, YYYY · h:mm A')}</Text>
-          </TouchableOpacity>
-          {showPicker && (
-            <DateTimePicker
-              value={startTime}
-              mode="datetime"
-              onChange={(_, date) => {
-                setShowPicker(Platform.OS === 'ios');
-                if (date) setStartTime(date);
-              }}
-            />
-          )}
+          <StartDateTimeField value={startTime} onChange={setStartTime} />
+          <EndTimeField value={endTime} onChange={setEndTime} start={startTime} />
 
           <TextField
             label="Number of Spots"
@@ -169,17 +163,5 @@ const styles = StyleSheet.create({
   },
   image: { width: '100%', height: '100%' },
   imagePickerText: { color: colors.slate },
-  dateButton: {
-    height: 50,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.md,
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  dateLabel: { ...typography.caption },
-  dateValue: { ...typography.body, marginTop: 2 },
   spaced: { marginTop: spacing.sm },
 });

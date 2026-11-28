@@ -27,6 +27,13 @@ export interface User {
 export type PublicUser = Pick<User, 'id' | 'first_name' | 'bio' | 'owner_or_rider' | 'images'> & {
   age: number | null;
   blocked_by_me?: boolean;
+  // Only sent when the viewer is an admin.
+  admin_details?: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone_number: string | null;
+  };
 };
 
 export type ReportContentType = 'user' | 'event' | 'direct_message' | 'group_message' | 'story';

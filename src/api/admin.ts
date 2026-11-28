@@ -3,6 +3,15 @@ import type { AppSetting, SurfEvent, User } from '../types';
 
 export const apiAdminListUsers = () => api.get<User[]>('/api/admin/users').then((r) => r.data);
 
+export const apiAdminGetUser = (userId: number) =>
+  api.get<User>(`/api/admin/users/${userId}`).then((r) => r.data);
+
+// Admin correcting a member's details. phone_number: '' clears it; leaving a field out keeps it.
+export const apiAdminUpdateUser = (
+  userId: number,
+  params: Partial<Pick<User, 'first_name' | 'last_name' | 'email' | 'phone_number' | 'bio' | 'birthday'>>
+) => api.put<User>(`/api/admin/users/${userId}`, params).then((r) => r.data);
+
 export const apiAdminDeleteUser = (userId: number) =>
   api.delete(`/api/admin/users/${userId}`).then((r) => r.data);
 
@@ -19,9 +28,14 @@ export const apiAdminUpdateEventDate = (eventId: number, start_time: string) =>
 export const apiAdminChangeEventOwner = (eventId: number, userId: number) =>
   api.put<SurfEvent>(`/api/admin/events/${eventId}/owner`, { user_id: userId }).then((r) => r.data);
 
-/** Signs a member up for an outing ("going") on their behalf. */
-export const apiAdminAddEventSignup = (eventId: number, userId: number) =>
-  api.post(`/api/admin/events/${eventId}/signups`, { user_id: userId }).then((r) => r.data);
+/**
+ * Signs a member up for an outing ("going") on their behalf. notify: false skips the push to
+ * them and to everyone else going, e.g. when quietly setting up an outing.
+ */
+export const apiAdminAddEventSignup = (eventId: number, userId: number, options: { notify?: boolean } = {}) =>
+  api
+    .post(`/api/admin/events/${eventId}/signups`, { user_id: userId, notify: options.notify ?? true })
+    .then((r) => r.data);
 
 export const apiAdminSendMassPush = (message: string) =>
   api.post('/api/admin/send-mass-push-notification', { message }).then((r) => r.data);

@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackButton } from '../../components/BackButton';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { EndTimeField, endTimeForSave } from '../../components/EndTimeField';
+import { StartDateTimeField } from '../../components/StartDateTimeField';
 import dayjs from 'dayjs';
 import { parseEventTime } from '../../utils/eventTime';
 import { Button } from '../../components/Button';
@@ -29,7 +30,7 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [startTime, setStartTime] = useState(new Date());
-  const [showPicker, setShowPicker] = useState(false);
+  const [endTime, setEndTime] = useState<Date | null>(null);
   const [numberOfSpots, setNumberOfSpots] = useState('');
   const [price, setPrice] = useState('0');
   const [saving, setSaving] = useState(false);
@@ -43,6 +44,7 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
       setPin(event.latitude != null && event.longitude != null ? { latitude: event.latitude, longitude: event.longitude } : null);
       setPictureUrl(event.picture_url);
       setStartTime(parseEventTime(event.start_time).toDate());
+      setEndTime(event.end_time ? parseEventTime(event.end_time).toDate() : null);
       setNumberOfSpots(String(event.number_of_spots));
       setPrice(String(event.price));
       setLoaded(true);
@@ -70,6 +72,11 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
   };
 
   const handleSave = async () => {
+    const endTimeValue = endTimeForSave(startTime, endTime);
+    if (endTimeValue === 'before-start') {
+      Alert.alert('Check the end time', 'The end time needs to be after the start time.');
+      return;
+    }
     setSaving(true);
     try {
       // No pin dropped? Look up the address (or the location name) so the outing still shows up on the map.
@@ -84,6 +91,7 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
         longitude: coords?.longitude ?? null,
         picture_url: pictureUrl,
         start_time: dayjs(startTime).format('YYYY-MM-DD HH:mm:ss'),
+        end_time: endTimeValue,
         number_of_spots: parseInt(numberOfSpots, 10),
         price: parseFloat(price) || 0,
       });
@@ -145,20 +153,8 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
           />
           <LocationPinPicker place={address.trim() || location} value={pin} onChange={setPin} />
 
-          <TouchableOpacity style={styles.dateButton} onPress={() => setShowPicker(true)}>
-            <Text style={styles.dateLabel}>Date &amp; Time</Text>
-            <Text style={styles.dateValue}>{dayjs(startTime).format('MMM D, YYYY · h:mm A')}</Text>
-          </TouchableOpacity>
-          {showPicker && (
-            <DateTimePicker
-              value={startTime}
-              mode="datetime"
-              onChange={(_, date) => {
-                setShowPicker(Platform.OS === 'ios');
-                if (date) setStartTime(date);
-              }}
-            />
-          )}
+          <StartDateTimeField value={startTime} onChange={setStartTime} />
+          <EndTimeField value={endTime} onChange={setEndTime} start={startTime} />
 
           <TextField
             label="Number of Spots"
@@ -198,17 +194,5 @@ const styles = StyleSheet.create({
   },
   image: { width: '100%', height: '100%' },
   imagePickerText: { color: colors.slate },
-  dateButton: {
-    height: 50,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.md,
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  dateLabel: { ...typography.caption },
-  dateValue: { ...typography.body, marginTop: 2 },
   spaced: { marginTop: spacing.sm },
 });

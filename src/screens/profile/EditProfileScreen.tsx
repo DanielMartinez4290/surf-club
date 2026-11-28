@@ -12,6 +12,7 @@ import { TextField } from '../../components/TextField';
 import { apiDeleteAccount, apiReorderImages, apiUpdateProfile, apiUploadImage } from '../../api/user';
 import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { formatPhone } from '../../utils/phone';
 import { colors, radii, spacing, typography } from '../../theme';
 import type { UserImages } from '../../types';
 
@@ -166,6 +167,16 @@ export const EditProfileScreen = ({ navigation }: { navigation: any }) => {
               }}
             />
           )}
+          <TouchableOpacity
+            style={styles.dateButton}
+            onPress={() => navigation.navigate('ChangePhone')}
+            accessibilityRole="button"
+          >
+            <Text style={styles.dateLabel}>Phone Number</Text>
+            <Text style={[styles.dateValue, !user?.phone_number && styles.datePlaceholder]}>
+              {user?.phone_number ? formatPhone(user.phone_number) : 'Add a phone number to sign in by text'}
+            </Text>
+          </TouchableOpacity>
           <TextField
             label="About Me"
             value={bio}

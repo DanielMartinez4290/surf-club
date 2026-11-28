@@ -3,7 +3,7 @@ import { Alert, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View }
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { parseEventTime } from '../../utils/eventTime';
+import { formatEventDate, formatEventTimeRange } from '../../utils/eventTime';
 // Stripe is temporarily disabled — see handleJoin below. Re-import when re-enabling:
 // import { useStripe } from '@stripe/stripe-react-native';
 import { Button } from '../../components/Button';
@@ -26,6 +26,8 @@ const IMAGE_TRIM = 0.1;
 /** How far the host/details row and the Going roster sit in from the page's left edge. */
 const INDENT = 12;
 const ROSTER_AVATAR = 88;
+/** Extra space between the host photo and the outing details. */
+const DETAILS_EXTRA_INDENT = 20;
 
 export const EventSignupScreen = ({ navigation, route }: { navigation: any; route: any }) => {
   const { eventId } = route.params;
@@ -37,6 +39,8 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   const [event, setEvent] = useState<SurfEvent | null>(null);
   const [signups, setSignups] = useState<EventSignup[]>([]);
   const [joining, setJoining] = useState(false);
+  // Organizer (or admin) editing who's going: shows a remove button on each member.
+  const [managing, setManaging] = useState(false);
   // Matches the box to the photo's own proportions once it loads, so "cover"
   // has nothing to crop — organizers upload photos of all shapes, and a
   // fixed height was cropping into them unpredictably.
@@ -109,6 +113,25 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     }
   };
 
+  const confirmRemove = (signup: EventSignup) => {
+    const name = signup.user?.first_name ?? 'this member';
+    const remove = async (notify: boolean) => {
+      try {
+        await apiCancelSignup(signup.id, { notify });
+        await load();
+      } catch (error) {
+        Alert.alert('Could not remove', toApiError(error).message);
+      }
+    };
+    // Notifying is the choice for a real outing; removing quietly suits clearing out an outing
+    // being reused, where people never meant to go.
+    Alert.alert(`Remove ${name}?`, `Do you want to let ${name} know they're no longer on the list for this outing?`, [
+      { text: 'Remove and Notify', style: 'destructive', onPress: () => remove(true) },
+      { text: "Remove Without Notifying", style: 'destructive', onPress: () => remove(false) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
   const handleLeave = async () => {
     if (!mySignup) return;
     try {
@@ -147,15 +170,13 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   // Guests don't load the roster, so they go by the count the outing itself reports.
   const spotsTaken = isGuest ? event.spots_taken : signups.length;
   const isFull = spotsTaken >= event.number_of_spots;
-  // Going list with the outing's owner always first (shown even if they never tapped I'm Going),
-  // then everyone else in signup order. Display only: spots taken still counts real signups.
-  const ownerSignup = signups.find((s) => s.user_id === event.user_id);
-  const ownerEntry: EventSignup | null =
-    ownerSignup ??
-    (event.organizer
-      ? { id: -event.user_id, event_id: event.id, user_id: event.user_id, created_at: '', user: event.organizer }
-      : null);
-  const roster = [...(ownerEntry ? [ownerEntry] : []), ...signups.filter((s) => s.user_id !== event.user_id)];
+  // Going lists guests only. The boat owner is already shown as the host above, so leaving them
+  // out (even if they also tapped I'm Going) makes it clear who's coming along.
+  const roster = signups.filter((s) => s.user_id !== event.user_id);
+  // The organizer (or an admin) can take anyone off the list.
+  const canManage = !isGuest && (isOrganizer || !!user?.is_admin);
+  const removable = (s: EventSignup) => s.user_id !== event.user_id;
+  const isManaging = managing && canManage && roster.some(removable);
   const editOuting = () => navigation.navigate('EditEvent', { eventId: event.id });
 
   return (
@@ -204,16 +225,22 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
               </TouchableOpacity>
             )}
 
-            {/* Start the details where the second Going photo starts: one column in, plus that photo's side margin. */}
+            {/* Start the details a little right of where the second Going photo starts, for breathing room from the host photo. */}
             <View
               style={[
                 styles.details,
-                summaryWidth > 0 && { paddingLeft: Math.max(0, (summaryWidth / 3 - ROSTER_AVATAR) / 2) },
+                summaryWidth > 0 && {
+                  paddingLeft: Math.max(0, (summaryWidth / 3 - ROSTER_AVATAR) / 2) + DETAILS_EXTRA_INDENT,
+                },
               ]}
             >
               <View style={styles.metaRow}>
                 <Ionicons name="calendar-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>{parseEventTime(event.start_time).format('ddd, MMM D · h:mm A')}</Text>
+                <Text style={styles.metaText}>{formatEventDate(event.start_time)}</Text>
+              </View>
+              <View style={styles.metaRow}>
+                <Ionicons name="time-outline" size={16} color={colors.ocean} />
+                <Text style={styles.metaText}>{formatEventTimeRange(event.start_time, event.end_time)}</Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="location-outline" size={16} color={colors.ocean} />
@@ -259,7 +286,14 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             </>
           )}
 
-          <Text style={styles.rosterHeading}>Going</Text>
+          <View style={styles.rosterHeader}>
+            <Text style={styles.rosterHeading}>Going</Text>
+            {canManage && roster.some(removable) && (
+              <TouchableOpacity onPress={() => setManaging((m) => !m)} hitSlop={8} accessibilityRole="button">
+                <Text style={styles.manageLink}>{isManaging ? 'Done' : 'Manage'}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           {isGuest ? (
             <Text style={[styles.emptyRoster, styles.indented]}>Sign in to see who's going.</Text>
           ) : (
@@ -273,20 +307,31 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                 <TouchableOpacity
                   style={styles.rosterRow}
                   disabled={!item.user}
-                  onPress={() =>
-                    item.user &&
-                    navigation.navigate('UserProfile', {
-                      userId: item.user.id,
-                      firstName: item.user.first_name,
-                      image: item.user.images.image_1,
-                    })
-                  }
+                  accessibilityLabel={isManaging && removable(item) ? `Remove ${item.user?.first_name}` : undefined}
+                  onPress={() => {
+                    if (isManaging && removable(item)) {
+                      confirmRemove(item);
+                    } else if (item.user) {
+                      navigation.navigate('UserProfile', {
+                        userId: item.user.id,
+                        firstName: item.user.first_name,
+                        image: item.user.images.image_1,
+                      });
+                    }
+                  }}
                 >
-                  {item.user?.images.image_1 ? (
-                    <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
-                  ) : (
-                    <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
-                  )}
+                  <View>
+                    {item.user?.images.image_1 ? (
+                      <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
+                    ) : (
+                      <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
+                    )}
+                    {isManaging && removable(item) && (
+                      <View style={styles.removeBadge}>
+                        <Ionicons name="close" size={16} color={colors.white} />
+                      </View>
+                    )}
+                  </View>
                   <Text style={styles.rosterName}>{item.user?.first_name}</Text>
                 </TouchableOpacity>
               )}
@@ -384,7 +429,30 @@ const styles = StyleSheet.create({
   description: { ...typography.body, marginTop: spacing.md, marginLeft: INDENT },
   spaced: { marginTop: spacing.md },
   notCharged: { ...typography.caption, textAlign: 'center', marginTop: spacing.xs },
-  rosterHeading: { ...typography.heading, marginTop: spacing.lg, marginBottom: spacing.sm, marginLeft: INDENT },
+  rosterHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+    marginLeft: INDENT,
+    marginRight: INDENT,
+  },
+  rosterHeading: { ...typography.heading },
+  manageLink: { color: colors.ocean, fontSize: 15, fontWeight: '700' },
+  removeBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.danger,
+    borderWidth: 2,
+    borderColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rosterRow: { width: '33.33%', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs },
   rosterAvatar: { width: ROSTER_AVATAR, height: ROSTER_AVATAR, borderRadius: ROSTER_AVATAR / 2, backgroundColor: colors.border },
   rosterAvatarPlaceholder: {},

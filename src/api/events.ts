@@ -52,8 +52,12 @@ export const apiGetEventSignups = (eventId: number) =>
 export const apiCreateSignup = (event_id: number, payment_intent_id?: string) =>
   api.post<EventSignup>('/api/event-signup', { event_id, payment_intent_id }).then((r) => r.data);
 
-export const apiCancelSignup = (signupId: number) =>
-  api.delete(`/api/event-signup/${signupId}`).then((r) => r.data);
+// Cancels your own spot, or (as the outing's organizer or an admin) removes someone else.
+// notify: false removes them without the "you're no longer on the list" push.
+export const apiCancelSignup = (signupId: number, options: { notify?: boolean } = {}) =>
+  api
+    .delete(`/api/event-signup/${signupId}`, { params: options.notify === false ? { notify: 0 } : undefined })
+    .then((r) => r.data);
 
 export const apiCreatePaymentIntent = (event_id: number) =>
   api

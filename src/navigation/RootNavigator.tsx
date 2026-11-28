@@ -5,6 +5,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AuthNavigator } from './AuthNavigator';
 import { AppTabs } from './AppTabs';
 import { EditProfileScreen } from '../screens/profile/EditProfileScreen';
+import { ChangePhoneScreen } from '../screens/profile/ChangePhoneScreen';
+import { AdminEditUserScreen } from '../screens/admin/AdminEditUserScreen';
 import { CreateEventScreen } from '../screens/events/CreateEventScreen';
 import { EditEventScreen } from '../screens/events/EditEventScreen';
 import { EventSignupScreen } from '../screens/events/EventSignupScreen';
@@ -48,6 +50,8 @@ export const RootNavigator = () => {
         <Stack.Navigator screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
           <Stack.Screen name="Tabs" component={AppTabs} options={{ headerShown: false }} />
           <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="ChangePhone" component={ChangePhoneScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="AdminEditUser" component={AdminEditUserScreen} options={{ headerShown: false }} />
           <Stack.Screen name="CreateEvent" component={CreateEventScreen} options={{ headerShown: false }} />
           <Stack.Screen name="EditEvent" component={EditEventScreen} options={{ headerShown: false }} />
           <Stack.Screen

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { apiGetPublicProfile } from '../../api/user';
@@ -10,6 +10,7 @@ import { toApiError } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useAuth } from '../../context/AuthContext';
 import { colors, radii, spacing, typography } from '../../theme';
+import { formatPhone } from '../../utils/phone';
 import type { PublicUser } from '../../types';
 
 // Read-only view of another member's profile. Renders straight away from the
@@ -23,11 +24,15 @@ export const UserProfileScreen = ({ route, navigation }: { route: any; navigatio
   const [galleryWidth, setGalleryWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  // Reload on focus too, so changes from Admin Edit Profile show up when coming back.
   useEffect(() => {
-    apiGetPublicProfile(userId)
-      .then(setProfile)
-      .catch(() => {});
-  }, [userId]);
+    const load = () =>
+      apiGetPublicProfile(userId)
+        .then(setProfile)
+        .catch(() => {});
+    load();
+    return navigation.addListener('focus', load);
+  }, [userId, navigation]);
 
   const photos = profile
     ? [
@@ -133,6 +138,37 @@ export const UserProfileScreen = ({ route, navigation }: { route: any; navigatio
           </View>
         ) : null}
 
+        {profile?.admin_details && (
+          <View style={[styles.section, styles.adminCard]}>
+            <Text style={styles.sectionHeading}>Member Details</Text>
+            <Text style={styles.adminNote}>Only admins can see this.</Text>
+            <Text style={styles.adminLabel}>Name</Text>
+            <Text style={styles.adminValue}>
+              {profile.admin_details.first_name} {profile.admin_details.last_name}
+            </Text>
+            <Text style={styles.adminLabel}>Email</Text>
+            <Text
+              style={[styles.adminValue, styles.adminLink]}
+              onPress={() => Linking.openURL(`mailto:${profile.admin_details!.email}`)}
+              selectable
+            >
+              {profile.admin_details.email}
+            </Text>
+            <Text style={styles.adminLabel}>Phone</Text>
+            {profile.admin_details.phone_number ? (
+              <Text
+                style={[styles.adminValue, styles.adminLink]}
+                onPress={() => Linking.openURL(`tel:${profile.admin_details!.phone_number}`)}
+                selectable
+              >
+                {formatPhone(profile.admin_details.phone_number)}
+              </Text>
+            ) : (
+              <Text style={[styles.adminValue, styles.adminMissing]}>No phone number</Text>
+            )}
+          </View>
+        )}
+
         {!isMe && (
           <View style={styles.safetyRow}>
             <Button
@@ -154,6 +190,16 @@ export const UserProfileScreen = ({ route, navigation }: { route: any; navigatio
               />
             )}
           </View>
+        )}
+
+        {canRemove && (
+          <Button
+            title="Admin Edit Profile"
+            variant="secondary"
+            icon="create-outline"
+            onPress={() => navigation.navigate('AdminEditUser', { userId })}
+            style={styles.removeButton}
+          />
         )}
 
         {canRemove && (
@@ -192,6 +238,18 @@ const styles = StyleSheet.create({
   section: { width: '100%', marginTop: spacing.lg },
   sectionHeading: { ...typography.heading, fontSize: 17, marginBottom: spacing.xs },
   bio: { ...typography.body, color: colors.slate },
+  adminCard: {
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  adminNote: { ...typography.caption, marginBottom: spacing.sm },
+  adminLabel: { ...typography.caption, marginTop: spacing.sm },
+  adminValue: { ...typography.body },
+  adminLink: { color: colors.ocean },
+  adminMissing: { color: colors.slate },
   safetyRow: { flexDirection: 'row', gap: spacing.sm, width: '100%', marginTop: spacing.xl },
   safetyButton: { flex: 1 },
   removeButton: { width: '100%', marginTop: spacing.md },

@@ -22,7 +22,7 @@ const BIO_MAX_LENGTH = 1000; // matches the API's bio validation
 
 export const RegisterScreen = ({ navigation, route }: Props) => {
   const { signIn } = useAuth();
-  const verifiedPhoneNumber = route.params?.verifiedPhoneNumber;
+  const phoneVerificationToken = route.params?.phoneVerificationToken;
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -59,7 +59,7 @@ export const RegisterScreen = ({ navigation, route }: Props) => {
         last_name: lastName.trim(),
         email: email.trim(),
         password,
-        phone_number: verifiedPhoneNumber,
+        phone_verification_token: phoneVerificationToken,
       });
 
       // Photo uploads need the new account's token. Store it now but hold off on signIn,

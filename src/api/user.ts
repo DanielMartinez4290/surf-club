@@ -12,6 +12,15 @@ export const apiUpdateProfile = (params: Partial<User>) =>
 export const apiUpdatePassword = (current_password: string, password: string) =>
   api.post('/api/user/update-password', { current_password, password }).then((r) => r.data);
 
+// Phone number on the member's account: text a code, then save the number once the code checks out.
+export const apiSendPhoneCode = (phone_number: string) =>
+  api.post<{ message: string }>('/api/user/phone/send-code', { phone_number }).then((r) => r.data);
+
+export const apiVerifyPhone = (phone_number: string, code: string) =>
+  api.post<User>('/api/user/phone/verify', { phone_number, code }).then((r) => r.data);
+
+export const apiRemovePhone = () => api.delete<User>('/api/user/phone').then((r) => r.data);
+
 export const apiDeleteAccount = () => api.delete('/api/user/delete').then((r) => r.data);
 
 export const apiUploadImage = async (uri: string, slot: number) => {

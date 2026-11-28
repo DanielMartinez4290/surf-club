@@ -2,7 +2,7 @@ module.exports = {
   expo: {
     name: 'Wakesurf Club',
     slug: 'surf-club-atx',
-    version: '1.1.2',
+    version: '1.2.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -76,6 +76,13 @@ module.exports = {
     },
     android: {
       package: 'com.surfclub.app',
+      // Added by native libraries but not used by the app: drawing over other apps, and writing to
+      // shared storage (photos are picked through the system picker). Keep CAMERA and RECORD_AUDIO:
+      // stories can record video with sound.
+      blockedPermissions: [
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+      ],
       // Firebase config for push notifications (FCM). Locally: ./google-services.json (gitignored).
       // On EAS: a file env var named GOOGLE_SERVICES_JSON.
       googleServicesFile: process.env.GOOGLE_SERVICES_JSON ?? './google-services.json',

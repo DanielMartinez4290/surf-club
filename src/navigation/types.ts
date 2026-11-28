@@ -5,9 +5,11 @@ export type AuthStackParamList = {
   Terms: undefined;
   SignIn: undefined;
   Login: undefined;
-  Register: { verifiedPhoneNumber?: string } | undefined;
+  Register: { verifiedPhoneNumber?: string; phoneVerificationToken?: string } | undefined;
   PhoneSignIn: undefined;
   VerifyCode: { countryCode: string; phoneNumber: string };
+  ForgotPassword: { email?: string } | undefined;
+  ResetPassword: { email: string };
   // Guest browsing: no account needed (App Store guideline 5.1.1(v)).
   Outings: undefined;
   EventSignup: { eventId: number };
@@ -23,10 +25,12 @@ export type AppTabParamList = {
 export type RootStackParamList = {
   Tabs: undefined;
   EditProfile: undefined;
+  ChangePhone: undefined;
   CreateEvent: undefined;
   EditEvent: { eventId: number };
   EventSignup: { eventId: number };
   UserProfile: { userId: number; firstName: string; image?: string | null };
+  AdminEditUser: { userId: number };
   Chat: { userId: number; name: string; image?: string | null };
   GroupChat: { eventId: number; title: string; image?: string | null };
   AdminDashboard: undefined;

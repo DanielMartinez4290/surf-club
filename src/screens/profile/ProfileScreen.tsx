@@ -22,7 +22,7 @@ import { colors, spacing } from '../../theme';
 const PROFILE_BG = require('../../../assets/profile-bg.png');
 
 /** The photo card's width, as a share of the screen. */
-const CARD_WIDTH_SHARE = 0.6732;
+const CARD_WIDTH_SHARE = 0.6867;
 /** Where the photo card starts, as a share of the screen's height: just below the logo. */
 const CARD_TOP_SHARE = 0.265;
 /** The teal of the wave mark between the name and the bio. */

@@ -2,7 +2,7 @@ module.exports = {
   expo: {
     name: 'Wakesurf Club',
     slug: 'surf-club-atx',
-    version: '1.3.2',
+    version: '1.3.3',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -33,6 +33,16 @@ module.exports = {
         'expo-image-picker',
         {
           photosPermission: 'Wakesurf Club uses your photos for your profile picture, outing photos, and photos you share in group chats.',
+        },
+      ],
+      [
+        'expo-media-library',
+        {
+          // Reading the library is expo-image-picker's job (its message is above); this module
+          // only saves group chat photos and videos when a member taps Save to Photos.
+          photosPermission: false,
+          savePhotosPermission: 'Wakesurf Club saves photos and videos from group chats to your library when you tap Save to Photos.',
+          granularPermissions: ['photo', 'video'],
         },
       ],
       [

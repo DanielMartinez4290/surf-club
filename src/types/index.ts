@@ -134,6 +134,9 @@ export interface GroupMessage {
   /** What the sender wrote: empty for a photo with no caption. */
   caption?: string;
   image_url?: string | null;
+  /** Video of up to 30 seconds, with its length in seconds. */
+  video_url?: string | null;
+  video_duration?: number | null;
   created_at: string;
   user_from?: Pick<User, 'id' | 'first_name' | 'images'>;
 }

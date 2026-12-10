@@ -36,11 +36,45 @@ export const apiGetGroupConversation = (eventId: number) =>
     .get<GroupMessage[]>('/api/group-messages/conversation', { params: { event_id: eventId } })
     .then((r) => r.data);
 
-// Text, a photo (an image_url from apiUploadGroupPhoto), or both.
-export const apiSendGroupMessage = (eventId: number, message: string, imageUrl?: string) =>
+// Text, a photo or video (a URL from apiUploadGroupPhoto / apiUploadGroupVideo), or text with one.
+export const apiSendGroupMessage = (
+  eventId: number,
+  message: string,
+  media?: { imageUrl?: string; videoUrl?: string }
+) =>
   api
-    .post<GroupMessage>('/api/group-messages/send', { event_id: eventId, message: message || undefined, image_url: imageUrl })
+    .post<GroupMessage>('/api/group-messages/send', {
+      event_id: eventId,
+      message: message || undefined,
+      image_url: media?.imageUrl,
+      video_url: media?.videoUrl,
+    })
     .then((r) => r.data);
+
+// Uploads a video at its original quality (the server keeps the first 30 seconds of a longer
+// one). Large files can take a while on a phone connection, so this waits up to 10 minutes and
+// reports progress (0-1).
+export const apiUploadGroupVideo = async (
+  eventId: number,
+  video: { uri: string; mimeType?: string | null; fileName?: string | null },
+  onProgress?: (fraction: number) => void
+) => {
+  const isMp4 = video.mimeType === 'video/mp4' || /\.mp4$/i.test(video.fileName ?? video.uri);
+  const form = new FormData();
+  form.append('event_id', String(eventId));
+  form.append('video', {
+    uri: video.uri,
+    name: isMp4 ? 'chat-video.mp4' : 'chat-video.mov',
+    type: isMp4 ? 'video/mp4' : 'video/quicktime',
+  } as unknown as Blob);
+  return api
+    .post<{ url: string; duration: number | null }>('/api/group-messages/upload-video', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 10 * 60 * 1000,
+      onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+    })
+    .then((r) => r.data);
+};
 
 export const apiUploadGroupPhoto = async (eventId: number, uri: string) => {
   const form = new FormData();

@@ -10,10 +10,12 @@ import dayjs from 'dayjs';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { LocationPinPicker } from '../../components/LocationPinPicker';
+import { CoHostField } from '../../components/CoHostField';
 import { type Coords, geocodePlace } from '../../location/geo';
 import { apiCreateEvent, apiUploadEventPhoto } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { colors, radii, spacing, typography } from '../../theme';
+import type { MemberSummary } from '../../types';
 
 // This app is wake surfing only, so every outing gets this type.
 const EVENT_TYPE = 'Wake Surfing';
@@ -30,6 +32,7 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [numberOfSpots, setNumberOfSpots] = useState('');
   const [price, setPrice] = useState('0');
+  const [coHost, setCoHost] = useState<MemberSummary | null>(null);
   const [saving, setSaving] = useState(false);
 
   const pickImage = async () => {
@@ -80,6 +83,7 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
         end_time: endTimeValue,
         number_of_spots: spots,
         price: parseFloat(price) || 0,
+        co_host_id: coHost?.id ?? null,
       });
       navigation.goBack();
     } catch (error) {
@@ -138,6 +142,8 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
             value={price}
             onChangeText={setPrice}
           />
+          {/* Search leaves out whoever is posting, so they can't pick themselves. */}
+          <CoHostField value={coHost} onChange={setCoHost} />
 
           <Button title="Create Outing" onPress={handleSave} loading={saving} style={styles.spaced} />
         </ScrollView>

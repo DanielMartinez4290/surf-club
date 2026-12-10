@@ -1,5 +1,10 @@
 import { api } from './client';
-import type { AppSetting, SurfEvent, User } from '../types';
+import type { AppSetting, PushFailure, SurfEvent, User } from '../types';
+
+// Pushes that didn't reach someone, newest first (latest 100).
+export const apiAdminListPushFailures = () => api.get<PushFailure[]>('/api/admin/push-failures').then((r) => r.data);
+
+export const apiAdminClearPushFailures = () => api.delete('/api/admin/push-failures').then((r) => r.data);
 
 export const apiAdminListUsers = () => api.get<User[]>('/api/admin/users').then((r) => r.data);
 

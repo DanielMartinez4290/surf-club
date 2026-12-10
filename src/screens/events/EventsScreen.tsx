@@ -1,16 +1,19 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { PhotoBackdrop } from '../../components/PhotoBackdrop';
+import { useTabBarSpace } from '../../navigation/tabBar';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import MapView, { Callout, Marker } from 'react-native-maps';
@@ -21,17 +24,32 @@ import { useAuth } from '../../context/AuthContext';
 import { colors, layout, radii, spacing, typography } from '../../theme';
 import type { SurfEvent } from '../../types';
 
+// Sunset photo behind the outings, with the club logo in its top-left corner, beside the
+// buttons. It's wider than a phone screen, so it's fitted to the width (see PhotoBackdrop).
+const EVENTS_BG = require('../../../assets/events-bg.png');
+
+/** Where the outings (or the map) start, as a share of the screen's height: just below the logo. */
+const CONTENT_TOP_SHARE = 0.16;
+/** Size of the round map and add buttons in the header. */
+const HEADER_BUTTON = 42;
+/** A brighter teal for prices over the dark photo. */
+const PRICE_TEAL = '#3CC6C4';
+/** Cream for the map button. */
+const CREAM = '#F7F1E6';
+
 export const EventsScreen = ({ navigation }: { navigation: any }) => {
+  // Room for the floating tab bar (none when browsing as a guest, outside the tabs).
+  const tabBarSpace = useTabBarSpace();
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   // Signed out, this is the guest "Browse outings" screen: no creating outings, and a way back to sign in.
   const { user } = useAuth();
   const isGuest = !user;
   const [events, setEvents] = useState<SurfEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [sort, setSort] = useState<'soonest' | 'nearest'>('soonest');
   const [view, setView] = useState<'list' | 'map'>('list');
   const [myCoords, setMyCoords] = useState<Coords | null>(null);
-  const [locating, setLocating] = useState(false);
 
   const hasLoaded = useRef(false);
 
@@ -59,120 +77,104 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
     }, [load])
   );
 
-  const locate = async () => {
-    setLocating(true);
-    const coords = await getCurrentCoords();
-    setLocating(false);
-    if (!coords) {
-      Alert.alert('Location needed', 'Allow location access for Wakesurf Club in Settings to see outings near you.');
-      return null;
-    }
-    setMyCoords(coords);
-    return coords;
-  };
-
-  const chooseNearest = async () => {
-    if (myCoords || (await locate())) setSort('nearest');
-  };
-
   const distanceTo = (event: SurfEvent) =>
     myCoords && hasCoords(event) ? distanceMiles(myCoords, event) : null;
 
-  // Nearest first; outings without a map pin go last, soonest first.
-  const sorted = useMemo(() => {
-    if (sort !== 'nearest' || !myCoords) return events;
-    return [...events].sort((a, b) => {
-      const da = hasCoords(a) ? distanceMiles(myCoords, a) : Infinity;
-      const db = hasCoords(b) ? distanceMiles(myCoords, b) : Infinity;
-      return da - db;
-    });
-  }, [events, sort, myCoords]);
-
   const pinned = events.filter(hasCoords);
 
-  const renderItem = ({ item }: { item: SurfEvent }) => (
-    <TouchableOpacity
-      style={styles.card}
-      activeOpacity={0.9}
-      onPress={() => navigation.navigate('EventSignup', { eventId: item.id })}
-    >
-      {item.picture_url ? (
-        <Image source={{ uri: item.picture_url }} style={styles.cardImage} contentFit="cover" />
-      ) : (
-        <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
-          <Ionicons name="boat-outline" size={40} color={colors.slate} />
-        </View>
-      )}
-      <View style={styles.cardBody}>
-        <Text style={styles.cardTitle} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <View style={styles.cardRow}>
-          <Ionicons name="calendar-outline" size={14} color={colors.ocean} />
-          <Text style={styles.cardMeta}>{parseEventTime(item.start_time).format('ddd, MMM D · h:mm A')}</Text>
-        </View>
-        <View style={styles.cardRow}>
-          <Ionicons name="location-outline" size={14} color={colors.ocean} />
-          <Text style={[styles.cardMeta, { flex: 1 }]} numberOfLines={1}>
-            {item.location}
+  const renderItem = ({ item }: { item: SurfEvent }) => {
+    const openOuting = () => navigation.navigate('EventSignup', { eventId: item.id });
+    const miles = distanceTo(item);
+
+    return (
+      <TouchableOpacity style={styles.card} activeOpacity={0.92} onPress={openOuting}>
+        {item.picture_url ? (
+          <Image source={{ uri: item.picture_url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.cardImagePlaceholder]}>
+            <Ionicons name="boat-outline" size={56} color={colors.slate} />
+          </View>
+        )}
+        {/* Darkens the bottom of the photo so the details read clearly over it. */}
+        <LinearGradient
+          colors={['transparent', 'rgba(6,30,36,0.6)', 'rgba(6,30,36,0.92)']}
+          locations={[0, 0.45, 1]}
+          style={styles.cardShade}
+        />
+
+        <View style={styles.cardBody}>
+          <Text style={styles.cardTitle} numberOfLines={2}>
+            {item.title}
           </Text>
-          {distanceTo(item) !== null && <Text style={styles.distance}>{formatMiles(distanceTo(item)!)}</Text>}
+          <View style={styles.cardRow}>
+            <Ionicons name="calendar-outline" size={20} color={colors.white} />
+            <Text style={styles.cardMeta}>{parseEventTime(item.start_time).format('ddd, MMM D · h:mm A')}</Text>
+          </View>
+          <View style={styles.cardRow}>
+            <Ionicons name="location-outline" size={20} color={colors.white} />
+            <Text style={[styles.cardMeta, { flex: 1 }]} numberOfLines={1}>
+              {item.location}
+              {miles !== null ? ` · ${formatMiles(miles)}` : ''}
+            </Text>
+          </View>
+          <View style={styles.cardFooter}>
+            <Text style={styles.price}>{item.price > 0 ? `$${item.price}` : 'Free'}</Text>
+            <Text style={styles.spots}>
+              {item.spots_taken}/{item.number_of_spots} spots
+            </Text>
+          </View>
         </View>
-        <View style={styles.cardFooter}>
-          <Text style={styles.price}>{item.price > 0 ? `$${item.price}` : 'Free'}</Text>
-          <Text style={styles.spots}>
-            {item.spots_taken}/{item.number_of_spots} spots
-          </Text>
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
+      </TouchableOpacity>
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <PhotoBackdrop source={EVENTS_BG} fit="width">
+    <SafeAreaView
+      // The list scrolls behind the floating tab bar (it pads its own end); the map stops above it.
+      style={[styles.container, view === 'map' && { paddingBottom: tabBarSpace }]}
+      edges={tabBarSpace ? ['top', 'left', 'right'] : undefined}
+    >
+      {/* The club logo is part of the background photo, on the left of this row. */}
       <View style={styles.header}>
-        <View style={[styles.titleRow, isGuest && styles.titleRowGuest]}>
+        <View>
           {isGuest && (
             <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
-              <Ionicons name="chevron-back" size={28} color={colors.ocean} />
+              <Ionicons name="chevron-back" size={28} color={colors.white} />
             </TouchableOpacity>
           )}
-          <Text style={styles.headerTitle}>Outings</Text>
         </View>
         <View style={styles.headerButtons}>
           <TouchableOpacity
             onPress={() => setView(view === 'list' ? 'map' : 'list')}
-            style={[styles.addButton, styles.secondaryButton]}
+            style={[styles.roundButton, styles.mapButton]}
+            accessibilityRole="button"
             accessibilityLabel={view === 'list' ? 'Show map' : 'Show list'}
           >
-            <Ionicons name={view === 'list' ? 'map-outline' : 'list'} size={20} color={colors.ocean} />
+            <Ionicons name={view === 'list' ? 'map-outline' : 'list'} size={21} color={colors.ocean} />
           </TouchableOpacity>
           {isGuest ? (
             <TouchableOpacity onPress={() => navigation.navigate('Welcome')} style={styles.signInButton}>
               <Text style={styles.signInText}>Sign in to join</Text>
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity onPress={() => navigation.navigate('CreateEvent')} style={styles.addButton}>
-              <Ionicons name="add" size={22} color={colors.white} />
+            <TouchableOpacity
+              onPress={() => navigation.navigate('CreateEvent')}
+              style={[styles.roundButton, styles.addButton]}
+              accessibilityRole="button"
+              accessibilityLabel="Create an outing"
+            >
+              <Ionicons name="add" size={26} color={colors.white} />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      {view === 'list' && (
-        <View style={styles.chips}>
-          <Chip label="Soonest" active={sort === 'soonest'} onPress={() => setSort('soonest')} />
-          <Chip
-            label={locating ? 'Locating…' : 'Near me'}
-            icon="navigate"
-            active={sort === 'nearest'}
-            onPress={chooseNearest}
-          />
-        </View>
-      )}
+      {/* Leaves the logo's tagline clear above the outings (or the map). */}
+      <View style={{ height: Math.max(spacing.md, height * CONTENT_TOP_SHARE - insets.top - HEADER_BUTTON - spacing.xs) }} />
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.ocean} />
+        <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.white} />
       ) : view === 'map' ? (
         <View style={styles.mapWrap}>
           <MapView
@@ -195,7 +197,7 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
                     <Text style={styles.calloutTitle} numberOfLines={1}>
                       {e.title}
                     </Text>
-                    <Text style={styles.cardMeta}>{parseEventTime(e.start_time).format('ddd, MMM D · h:mm A')}</Text>
+                    <Text style={styles.calloutMeta}>{parseEventTime(e.start_time).format('ddd, MMM D · h:mm A')}</Text>
                     <Text style={styles.calloutLink}>
                       View outing{distanceTo(e) !== null ? ` · ${formatMiles(distanceTo(e)!)} away` : ''}
                     </Text>
@@ -215,16 +217,16 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
         </View>
       ) : (
         <FlatList
-          data={sorted}
+          data={events}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace + spacing.lg }]}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => load('refresh')} />
+            <RefreshControl refreshing={refreshing} onRefresh={() => load('refresh')} tintColor={colors.white} />
           }
           ListEmptyComponent={
             <View style={styles.empty}>
-              <Ionicons name="boat-outline" size={56} color={colors.border} />
+              <Ionicons name="boat-outline" size={56} color="rgba(255,255,255,0.7)" />
               <Text style={styles.emptyText}>
                 {isGuest ? 'No upcoming outings right now. Check back soon.' : 'No outings yet. Be the first to create one.'}
               </Text>
@@ -233,68 +235,57 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
         />
       )}
     </SafeAreaView>
+    </PhotoBackdrop>
   );
 };
 
-const Chip = ({
-  label,
-  icon,
-  active,
-  onPress,
-}: {
-  label: string;
-  icon?: React.ComponentProps<typeof Ionicons>['name'];
-  active: boolean;
-  onPress: () => void;
-}) => (
-  <TouchableOpacity style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
-    {icon && <Ionicons name={icon} size={13} color={active ? colors.white : colors.ocean} />}
-    <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-  </TouchableOpacity>
-);
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.sand },
+  container: { flex: 1 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.md,
     paddingTop: spacing.sm,
   },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  titleRowGuest: { marginLeft: -spacing.sm },
-  headerTitle: { ...typography.title, fontSize: 24 },
+  headerButtons: { flexDirection: 'row', gap: 10 },
+  roundButton: {
+    width: HEADER_BUTTON,
+    height: HEADER_BUTTON,
+    borderRadius: HEADER_BUTTON / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 5,
+  },
+  mapButton: { backgroundColor: CREAM },
+  addButton: { backgroundColor: colors.ocean },
   signInButton: {
-    height: 40,
-    paddingHorizontal: spacing.md,
-    borderRadius: 20,
+    height: HEADER_BUTTON,
+    paddingHorizontal: spacing.lg,
+    borderRadius: HEADER_BUTTON / 2,
     backgroundColor: colors.ocean,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  signInText: { color: colors.white, fontWeight: '700' },
-  headerButtons: { flexDirection: 'row', gap: spacing.sm },
-  secondaryButton: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  chips: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
+  signInText: { color: colors.white, fontWeight: '700', fontSize: 16 },
+  mapWrap: {
+    flex: 1,
+    marginTop: spacing.md,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    borderRadius: 28,
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: colors.white,
   },
-  chipActive: { backgroundColor: colors.ocean, borderColor: colors.ocean },
-  chipText: { ...typography.caption, color: colors.ocean, fontWeight: '600' },
-  chipTextActive: { color: colors.white },
-  distance: { ...typography.caption, color: colors.ocean, fontWeight: '700' },
-  mapWrap: { flex: 1, marginTop: spacing.md },
   callout: { width: 200, padding: 4, gap: 2 },
   calloutTitle: { ...typography.body, fontWeight: '700' },
+  calloutMeta: { ...typography.caption },
   calloutLink: { ...typography.caption, color: colors.lake, fontWeight: '600', marginTop: 2 },
   mapNote: {
     position: 'absolute',
@@ -306,44 +297,40 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   mapNoteText: { ...typography.caption, color: colors.white },
-  addButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.ocean,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   list: {
     width: '100%',
     maxWidth: layout.maxContentWidth,
     alignSelf: 'center',
-    padding: spacing.lg,
-    paddingTop: spacing.md,
-    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
   },
+  // A square photo card with the details laid over its darkened bottom.
   card: {
-    borderRadius: radii.md,
-    backgroundColor: colors.white,
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 28,
+    borderWidth: 3,
+    borderColor: colors.white,
     overflow: 'hidden',
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.border,
+    justifyContent: 'flex-end',
+    marginBottom: spacing.lg,
   },
-  // Proportional rather than a fixed height so wide screens don't crop it to a strip (~290px tall on phones)
-  cardImage: { width: '100%', aspectRatio: 1.2, backgroundColor: colors.border },
   cardImagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  cardBody: { padding: spacing.md },
-  cardTitle: { ...typography.heading },
-  cardRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs, gap: 6 },
-  cardMeta: { ...typography.caption },
+  cardShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '65%' },
+  cardBody: { padding: spacing.lg, paddingBottom: spacing.md },
+  cardTitle: { color: colors.white, fontSize: 30, fontWeight: '800', marginBottom: spacing.xs },
+  cardRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs, gap: spacing.sm },
+  cardMeta: { color: colors.white, fontSize: 17 },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: spacing.sm,
+    alignItems: 'center',
+    marginTop: spacing.md,
   },
-  price: { color: colors.coral, fontWeight: '700' },
-  spots: { color: colors.slate, fontSize: 13 },
+  price: { color: PRICE_TEAL, fontSize: 30, fontWeight: '800' },
+  spots: { color: 'rgba(255,255,255,0.9)', fontSize: 17 },
   empty: { alignItems: 'center', marginTop: spacing.xxl, paddingHorizontal: spacing.xl },
-  emptyText: { ...typography.body, color: colors.slate, textAlign: 'center', marginTop: spacing.md },
+  emptyText: { color: colors.white, fontSize: 16, textAlign: 'center', marginTop: spacing.md },
 });

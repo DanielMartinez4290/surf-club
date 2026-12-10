@@ -1,23 +1,46 @@
 import React, { useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
-import { DancingScript_700Bold, useFonts } from '@expo-google-fonts/dancing-script';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
+import { PhotoBackdrop } from '../../components/PhotoBackdrop';
+import { useTabBarSpace } from '../../navigation/tabBar';
 import { ageFromBirthday } from '../../utils/age';
-import { colors, layout, radii, spacing, typography } from '../../theme';
+import { colors, spacing } from '../../theme';
+
+// Sunset photo behind the profile, with the club logo built into its top.
+const PROFILE_BG = require('../../../assets/profile-bg.png');
+
+/** The photo card's width, as a share of the screen. */
+const CARD_WIDTH_SHARE = 0.66;
+/** Where the photo card starts, as a share of the screen's height: just below the logo. */
+const CARD_TOP_SHARE = 0.265;
+/** The teal of the wave mark between the name and the bio. */
+const WAVE_TEAL = '#2BA8AD';
 
 // Navigates into RootStack screens (EditProfile, AdminDashboard) even though this
 // screen itself lives in the nested tab navigator — kept loosely typed rather than
 // wiring a full CompositeScreenProps chain for a one-field navigation prop.
 export const ProfileScreen = ({ navigation }: { navigation: any }) => {
   const { user } = useAuth();
-  const [galleryWidth, setGalleryWidth] = useState(0);
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const [activeIndex, setActiveIndex] = useState(0);
-  const [fontLoaded] = useFonts({ DancingScript_700Bold });
 
   if (!user) return null;
+
+  const cardSize = Math.round(width * CARD_WIDTH_SHARE);
 
   const photos = [
     user.images.image_1,
@@ -29,49 +52,32 @@ export const ProfileScreen = ({ navigation }: { navigation: any }) => {
   ].filter((uri): uri is string => !!uri);
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!galleryWidth) return;
-    const index = Math.round(e.nativeEvent.contentOffset.x / galleryWidth);
-    setActiveIndex(index);
+    setActiveIndex(Math.round(e.nativeEvent.contentOffset.x / cardSize));
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        {/* Spacer the width of the edit button keeps the title centered */}
-        <View style={styles.headerSide} />
-        <Text style={[styles.brand, fontLoaded && styles.brandFont]}>Wakesurf Club</Text>
-        <TouchableOpacity
-          style={styles.editButton}
-          onPress={() => navigation.navigate('EditProfile')}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="create-outline" size={22} color={colors.ocean} />
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.avatarWrap} onLayout={(e) => setGalleryWidth(e.nativeEvent.layout.width)}>
-          {photos.length > 0 && galleryWidth > 0 ? (
+    <PhotoBackdrop source={PROFILE_BG}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          // Start the card just below the logo in the background, and leave room for the tab bar.
+          { paddingTop: height * CARD_TOP_SHARE, paddingBottom: tabBarSpace + spacing.lg },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.card, { width: cardSize, height: cardSize }]}>
+          {photos.length > 0 ? (
             <>
-              {/* Percentage widths on horizontal-ScrollView children can't resolve
-                  (the content container's width depends on its children, which
-                  depend on it back), so each slide is sized explicitly from the
-                  measured wrap width instead of relying on '100%'/aspectRatio. */}
+              {/* Each slide is sized explicitly: percentage widths can't resolve inside a horizontal ScrollView. */}
               <ScrollView
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
-                style={{ width: galleryWidth, height: galleryWidth }}
               >
                 {photos.map((uri, index) => (
-                  <Image
-                    key={index}
-                    source={{ uri }}
-                    style={[styles.avatar, { width: galleryWidth, height: galleryWidth }]}
-                    contentFit="cover"
-                  />
+                  <Image key={index} source={{ uri }} style={{ width: cardSize, height: cardSize }} contentFit="cover" />
                 ))}
               </ScrollView>
               {photos.length > 1 && (
@@ -83,8 +89,8 @@ export const ProfileScreen = ({ navigation }: { navigation: any }) => {
               )}
             </>
           ) : (
-            <View style={[styles.avatar, styles.avatarPlaceholder]}>
-              <Text style={styles.avatarInitial}>{user.first_name?.[0] ?? '?'}</Text>
+            <View style={styles.placeholder}>
+              <Text style={styles.initial}>{user.first_name?.[0] ?? '?'}</Text>
             </View>
           )}
         </View>
@@ -93,48 +99,47 @@ export const ProfileScreen = ({ navigation }: { navigation: any }) => {
           {user.first_name}
           {user.birthday ? `, ${ageFromBirthday(user.birthday)}` : ''}
         </Text>
-        {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
 
+        {/* A line, a small wave, a line: separates the name from the bio. */}
+        <View style={styles.divider}>
+          <View style={styles.dividerLine} />
+          <MaterialCommunityIcons name="waves" size={26} color={WAVE_TEAL} />
+          <View style={styles.dividerLine} />
+        </View>
+
+        {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
       </ScrollView>
-    </SafeAreaView>
+
+      {/* Stays put while the page scrolls. */}
+      <TouchableOpacity
+        style={[styles.editButton, { top: insets.top + spacing.lg }]}
+        onPress={() => navigation.navigate('EditProfile')}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Edit profile"
+      >
+        <Ionicons name="create-outline" size={22} color={colors.white} />
+      </TouchableOpacity>
+    </PhotoBackdrop>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.sand },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
+  content: { alignItems: 'center', paddingHorizontal: spacing.lg },
+  card: {
+    borderRadius: 28,
+    borderWidth: 3,
+    borderColor: colors.white,
+    overflow: 'hidden',
+    backgroundColor: colors.border,
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
   },
-  headerSide: { width: 40 },
-  brand: { fontSize: 36, color: '#3D8FD9', fontWeight: '700' },
-  // The bold weight is its own font file; clear fontWeight so iOS doesn't fall back to the system font
-  brandFont: { fontFamily: 'DancingScript_700Bold', fontWeight: 'normal' },
-  editButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  content: {
-    width: '100%',
-    maxWidth: layout.maxContentWidth,
-    alignSelf: 'center',
-    padding: spacing.lg,
-    paddingTop: spacing.sm,
-    alignItems: 'center',
-  },
-  avatarWrap: { width: '100%', marginBottom: spacing.md },
-  avatar: { width: '100%', aspectRatio: 1, borderRadius: radii.lg, backgroundColor: colors.border },
-  avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  avatarInitial: { fontSize: 72, color: colors.ocean, fontWeight: '700' },
+  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  initial: { fontSize: 72, color: colors.ocean, fontWeight: '700' },
   dots: {
     position: 'absolute',
     bottom: spacing.sm,
@@ -146,6 +151,35 @@ const styles = StyleSheet.create({
   },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
   dotActive: { backgroundColor: colors.white, width: 16 },
-  name: { ...typography.heading, fontSize: 24, marginTop: spacing.sm },
-  bio: { ...typography.body, textAlign: 'center', marginTop: spacing.md, color: colors.slate },
+  name: {
+    color: colors.white,
+    fontSize: 34,
+    fontWeight: '800',
+    marginTop: spacing.lg,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowRadius: 8,
+  },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, width: '80%', marginTop: spacing.md },
+  dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.45)' },
+  bio: {
+    color: colors.white,
+    fontSize: 18,
+    lineHeight: 26,
+    textAlign: 'center',
+    marginTop: spacing.md,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowRadius: 6,
+  },
+  editButton: {
+    position: 'absolute',
+    right: spacing.lg,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(6,30,36,0.25)',
+    borderWidth: 1.5,
+    borderColor: colors.white,
+  },
 });

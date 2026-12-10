@@ -6,7 +6,7 @@ import { colors, spacing } from '../theme';
 
 // Top-left back arrow for screens that hide the navigation header, so going
 // back sits in the same spot as it does on screens with the native header.
-export const BackButton = () => {
+export const BackButton = ({ color = colors.ocean }: { color?: string }) => {
   const navigation = useNavigation();
 
   return (
@@ -17,7 +17,7 @@ export const BackButton = () => {
       accessibilityRole="button"
       accessibilityLabel="Back"
     >
-      <Ionicons name="chevron-back" size={28} color={colors.ocean} />
+      <Ionicons name="chevron-back" size={28} color={color} />
     </TouchableOpacity>
   );
 };

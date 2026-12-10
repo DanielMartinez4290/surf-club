@@ -11,10 +11,12 @@ import { parseEventTime } from '../../utils/eventTime';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { LocationPinPicker } from '../../components/LocationPinPicker';
+import { CoHostField } from '../../components/CoHostField';
 import { type Coords, geocodePlace } from '../../location/geo';
 import { apiDeleteEvent, apiGetEvent, apiUpdateEvent, apiUploadEventPhoto } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { colors, radii, spacing, typography } from '../../theme';
+import type { MemberSummary } from '../../types';
 
 // This app is wake surfing only, so every outing gets this type.
 const EVENT_TYPE = 'Wake Surfing';
@@ -33,6 +35,8 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [numberOfSpots, setNumberOfSpots] = useState('');
   const [price, setPrice] = useState('0');
+  const [ownerId, setOwnerId] = useState<number | undefined>();
+  const [coHost, setCoHost] = useState<MemberSummary | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -47,6 +51,8 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
       setEndTime(event.end_time ? parseEventTime(event.end_time).toDate() : null);
       setNumberOfSpots(String(event.number_of_spots));
       setPrice(String(event.price));
+      setOwnerId(event.user_id);
+      setCoHost(event.co_host ?? null);
       setLoaded(true);
     });
   }, [eventId]);
@@ -94,6 +100,7 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
         end_time: endTimeValue,
         number_of_spots: parseInt(numberOfSpots, 10),
         price: parseFloat(price) || 0,
+        co_host_id: coHost?.id ?? null,
       });
       navigation.goBack();
     } catch (error) {
@@ -168,6 +175,7 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
             value={price}
             onChangeText={setPrice}
           />
+          <CoHostField value={coHost} onChange={setCoHost} ownerId={ownerId} />
 
           <Button title="Save Changes" onPress={handleSave} loading={saving} style={styles.spaced} />
           <Button title="Cancel Outing" variant="danger" onPress={handleDelete} style={styles.spaced} />

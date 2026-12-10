@@ -38,6 +38,7 @@ export const AdminEditUserScreen = ({ navigation, route }: Props) => {
   const [birthday, setBirthday] = useState<Date | null>(null);
   const [showBirthdayPicker, setShowBirthdayPicker] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lastLogin, setLastLogin] = useState<string | null>(null);
 
   useEffect(() => {
     apiAdminGetUser(userId)
@@ -48,6 +49,7 @@ export const AdminEditUserScreen = ({ navigation, route }: Props) => {
         setPhone(member.phone_number ?? '');
         setBio(member.bio ?? '');
         setBirthday(member.birthday ? dayjs(member.birthday).toDate() : null);
+        setLastLogin(member.last_login_at ?? null);
         setLoaded(true);
       })
       .catch((error) => {
@@ -93,6 +95,9 @@ export const AdminEditUserScreen = ({ navigation, route }: Props) => {
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.heading}>Edit {firstName || 'member'}'s profile</Text>
             <Text style={styles.subtext}>Admin only. Changes save to their account right away.</Text>
+            <Text style={styles.subtext}>
+              Last opened the app: {lastLogin ? dayjs(lastLogin).format('ddd, MMM D, YYYY · h:mm A') : 'Not yet recorded'}
+            </Text>
 
             <TextField label="First Name" value={firstName} onChangeText={setFirstName} />
             <TextField label="Last Name" value={lastName} onChangeText={setLastName} />

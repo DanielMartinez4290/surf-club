@@ -36,6 +36,8 @@ export interface CreateEventParams {
   end_time: string | null;
   number_of_spots: number;
   price: number;
+  /** Second host's user id, or null for none. */
+  co_host_id?: number | null;
 }
 
 export const apiCreateEvent = (params: CreateEventParams) =>
@@ -49,8 +51,9 @@ export const apiDeleteEvent = (id: number) => api.delete(`/api/events/${id}`).th
 export const apiGetEventSignups = (eventId: number) =>
   api.get<EventSignup[]>(`/api/event-signup/${eventId}`).then((r) => r.data);
 
-export const apiCreateSignup = (event_id: number, payment_intent_id?: string) =>
-  api.post<EventSignup>('/api/event-signup', { event_id, payment_intent_id }).then((r) => r.data);
+// Joining is always free; members of a paid outing pay afterwards (apiStartSignupPayment).
+export const apiCreateSignup = (event_id: number) =>
+  api.post<EventSignup>('/api/event-signup', { event_id }).then((r) => r.data);
 
 // Cancels your own spot, or (as the outing's organizer or an admin) removes someone else.
 // notify: false removes them without the "you're no longer on the list" push.
@@ -59,10 +62,17 @@ export const apiCancelSignup = (signupId: number, options: { notify?: boolean } 
     .delete(`/api/event-signup/${signupId}`, { params: options.notify === false ? { notify: 0 } : undefined })
     .then((r) => r.data);
 
-export const apiCreatePaymentIntent = (event_id: number) =>
+// Starts paying for a spot you already have; the result feeds Stripe's payment sheet.
+export const apiStartSignupPayment = (signupId: number) =>
   api
-    .post<{ client_secret: string; publishable_key: string; amount: number }>(
-      '/api/stripe/create-payment-intent',
-      { event_id }
+    .post<{ payment_intent_id: string; client_secret: string; publishable_key: string; amount: number }>(
+      `/api/event-signup/${signupId}/payment-intent`
     )
+    .then((r) => r.data);
+
+// Tells the API a payment finished so the spot shows as paid right away. (Stripe also tells
+// the API directly, so the spot still ends up paid if this call never happens.)
+export const apiConfirmSignupPayment = (signupId: number, payment_intent_id: string) =>
+  api
+    .post<EventSignup>(`/api/event-signup/${signupId}/confirm-payment`, { payment_intent_id })
     .then((r) => r.data);

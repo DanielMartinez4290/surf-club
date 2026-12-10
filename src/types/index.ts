@@ -21,6 +21,8 @@ export interface User {
   owner_or_rider: OwnerOrRider | null;
   is_admin: boolean;
   status: 'approved' | 'pending' | 'denied';
+  /** When they last used the app (signed in, or opened it while signed in). Only sent for yourself and to admins. */
+  last_login_at?: string | null;
   images: UserImages;
 }
 
@@ -69,13 +71,34 @@ export interface SurfEvent {
   price: number;
   spots_taken: number;
   organizer?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
+  /** Optional second host, with the same say over the outing as the organizer. */
+  co_host_id: number | null;
+  co_host?: MemberSummary | null;
 }
+
+/** A push that didn't reach someone (admin dashboard). */
+export interface PushFailure {
+  id: number;
+  /** Null if their account has since been deleted. */
+  user: Pick<User, 'id' | 'first_name' | 'last_name'> | null;
+  title: string;
+  body: string;
+  /** Expo's error code (e.g. DeviceNotRegistered), or RequestFailed if Expo couldn't be reached. */
+  error: string;
+  details: string | null;
+  created_at: string;
+}
+
+/** The name-and-photos view of another member (never email or phone). */
+export type MemberSummary = Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
 
 export interface EventSignup {
   id: number;
   event_id: number;
   user_id: number;
   created_at: string;
+  /** Whether this member has paid for their spot (paid outings only). */
+  paid?: boolean;
   user?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
 }
 

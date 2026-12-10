@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '../../navigation/tabBar';
 import { Image } from 'expo-image';
 import dayjs from 'dayjs';
 import { apiGetEventThreads, apiGetMessageThreads, EventThread, MessageThread } from '../../api/messages';
@@ -12,6 +13,8 @@ import { colors, spacing, typography } from '../../theme';
 import type { StoryGroup } from '../../types';
 
 export const MessagesScreen = ({ navigation }: { navigation: any }) => {
+  // Room for the floating tab bar.
+  const tabBarSpace = useTabBarSpace();
   const [directThreads, setDirectThreads] = useState<MessageThread[]>([]);
   const [eventThreads, setEventThreads] = useState<EventThread[]>([]);
   const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
@@ -60,7 +63,7 @@ export const MessagesScreen = ({ navigation }: { navigation: any }) => {
   ];
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { paddingBottom: tabBarSpace }]} edges={['top', 'left', 'right']}>
       <Text style={styles.header}>Messages</Text>
       <FlatList
         data={sections}

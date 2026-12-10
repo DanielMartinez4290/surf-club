@@ -4,28 +4,32 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { formatEventDate, formatEventTimeRange } from '../../utils/eventTime';
-// Stripe is temporarily disabled — see handleJoin below. Re-import when re-enabling:
-// import { useStripe } from '@stripe/stripe-react-native';
+import { initStripe, useStripe } from '@stripe/stripe-react-native';
 import { Button } from '../../components/Button';
 import {
   apiCancelSignup,
-  // apiCreatePaymentIntent, // unused while Stripe is disabled
+  apiConfirmSignupPayment,
   apiCreateSignup,
   apiGetEvent,
   apiGetEventSignups,
+  apiStartSignupPayment,
 } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { promptReport } from '../../utils/moderation';
 import { getActiveShare, shareWindow, stopLiveShare } from '../../location/liveShare';
 import { colors, layout, radii, spacing, typography } from '../../theme';
-import type { EventSignup, SurfEvent } from '../../types';
+import type { EventSignup, MemberSummary, SurfEvent } from '../../types';
 
 /** Share of the outing photo's height trimmed off the top, and again off the bottom. */
 const IMAGE_TRIM = 0.1;
 /** How far the host/details row and the Going roster sit in from the page's left edge. */
 const INDENT = 12;
 const ROSTER_AVATAR = 88;
+/** Size of each host photo when an outing has two hosts (one host keeps the 100pt photo). */
+const PAIR_AVATAR = 84;
+/** With two hosts, how far the pair sits left of the description's edge, for a bit more room. */
+const PAIR_SHIFT_LEFT = 8;
 /** Extra space between the host photo and the outing details. */
 const DETAILS_EXTRA_INDENT = 20;
 
@@ -34,11 +38,12 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   const { user } = useAuth();
   // Signed out = guest browsing: outing details only. Who's going, joining, chat and reporting need an account.
   const isGuest = !user;
-  // const { initPaymentSheet, presentPaymentSheet } = useStripe(); // Stripe disabled — see handleJoin
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
   const [event, setEvent] = useState<SurfEvent | null>(null);
   const [signups, setSignups] = useState<EventSignup[]>([]);
   const [joining, setJoining] = useState(false);
+  const [paying, setPaying] = useState(false);
   // Organizer (or admin) editing who's going: shows a remove button on each member.
   const [managing, setManaging] = useState(false);
   // Matches the box to the photo's own proportions once it loads, so "cover"
@@ -70,46 +75,60 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   }, [navigation, eventId]);
 
   const mySignup = signups.find((s) => s.user_id === user?.id);
-  const isOrganizer = event?.user_id === user?.id;
+  // The owner or the co-host: both run the outing the same way.
+  const isHost = !!user && (event?.user_id === user.id || event?.co_host_id === user.id);
+  // Admins can edit any outing, not just their own.
+  const canEdit = isHost || !!user?.is_admin;
 
   const handleJoin = async () => {
     if (!event) return;
     setJoining(true);
     try {
-      // Stripe checkout is temporarily disabled — everyone is just marked
-      // interested/confirmed without being charged. Re-enable by restoring
-      // this block (and the payment_intent_id it passes to apiCreateSignup)
-      // once Stripe is wired up in production.
-      //
-      // let paymentIntentId: string | undefined;
-      //
-      // if (event.price > 0) {
-      //   const { client_secret } = await apiCreatePaymentIntent(event.id);
-      //   paymentIntentId = client_secret.split('_secret_')[0];
-      //
-      //   const { error: initError } = await initPaymentSheet({
-      //     paymentIntentClientSecret: client_secret,
-      //     merchantDisplayName: 'Wakesurf Club',
-      //   });
-      //   if (initError) throw new Error(initError.message);
-      //
-      //   const { error: presentError } = await presentPaymentSheet();
-      //   if (presentError) {
-      //     if (presentError.code !== 'Canceled') {
-      //       Alert.alert('Payment failed', presentError.message);
-      //     }
-      //     return;
-      //   }
-      // }
-      //
-      // await apiCreateSignup(event.id, paymentIntentId);
-
       await apiCreateSignup(event.id);
       await load();
     } catch (error) {
       Alert.alert('Could not join', toApiError(error).message);
     } finally {
       setJoining(false);
+    }
+  };
+
+  // Pays for a spot the member already has, through Stripe's card sheet.
+  const handlePay = async () => {
+    if (!event || !mySignup) return;
+    setPaying(true);
+    try {
+      const checkout = await apiStartSignupPayment(mySignup.id);
+
+      // The API says which Stripe account (test or live) to use, so the app needs no key of its own.
+      await initStripe({ publishableKey: checkout.publishable_key });
+      const { error: initError } = await initPaymentSheet({
+        paymentIntentClientSecret: checkout.client_secret,
+        merchantDisplayName: 'Wakesurf Club',
+        primaryButtonLabel: `Pay $${event.price}`,
+      });
+      if (initError) throw new Error(initError.message);
+
+      const { error: presentError } = await presentPaymentSheet();
+      if (presentError) {
+        if (presentError.code !== 'Canceled') {
+          Alert.alert('Payment failed', presentError.message);
+        }
+        return;
+      }
+
+      try {
+        await apiConfirmSignupPayment(mySignup.id, checkout.payment_intent_id);
+      } catch {
+        // The card was charged; Stripe also tells the API directly, so the spot still gets
+        // marked paid. Reloading below picks it up if that has already happened.
+      }
+      await load();
+      Alert.alert('Thanks!', "You're paid for this outing.");
+    } catch (error) {
+      Alert.alert('Could not pay', toApiError(error).message);
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -132,7 +151,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     ]);
   };
 
-  const handleLeave = async () => {
+  const leave = async () => {
     if (!mySignup) return;
     try {
       await apiCancelSignup(mySignup.id);
@@ -144,13 +163,25 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     }
   };
 
+  // Paid spots aren't refunded, so make sure that's clear before giving one up.
+  const handleLeave = () => {
+    if (!mySignup?.paid) {
+      leave();
+      return;
+    }
+    Alert.alert('Leave this outing?', "Your payment for this outing won't be refunded.", [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: leave },
+    ]);
+  };
+
   // Show the outing's title in the header, next to the back button. With no photo to put the
-  // edit button on, the organizer's pencil goes on the right of the header instead.
+  // edit button on, the organizer's (or admin's) pencil goes on the right of the header instead.
   useLayoutEffect(() => {
     navigation.setOptions({
       title: event?.title ?? '',
       headerRight:
-        event && isOrganizer && !event.picture_url
+        event && canEdit && !event.picture_url
           ? () => (
               <TouchableOpacity
                 onPress={() => navigation.navigate('EditEvent', { eventId: event.id })}
@@ -163,19 +194,23 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             )
           : undefined,
     });
-  }, [navigation, event, isOrganizer]);
+  }, [navigation, event, canEdit]);
 
   if (!event) return null;
 
   // Guests don't load the roster, so they go by the count the outing itself reports.
   const spotsTaken = isGuest ? event.spots_taken : signups.length;
   const isFull = spotsTaken >= event.number_of_spots;
-  // Going lists guests only. The boat owner is already shown as the host above, so leaving them
-  // out (even if they also tapped I'm Going) makes it clear who's coming along.
-  const roster = signups.filter((s) => s.user_id !== event.user_id);
-  // The organizer (or an admin) can take anyone off the list.
-  const canManage = !isGuest && (isOrganizer || !!user?.is_admin);
-  const removable = (s: EventSignup) => s.user_id !== event.user_id;
+  const isPaid = event.price > 0;
+  // Going lists guests only. The hosts are already shown above, so leaving them out (even if
+  // they also tapped I'm Going) makes it clear who's coming along.
+  const isEventHost = (userId: number) => userId === event.user_id || userId === event.co_host_id;
+  const roster = signups.filter((s) => !isEventHost(s.user_id));
+  // Either host (or an admin) can take anyone off the list.
+  const canManage = !isGuest && (isHost || !!user?.is_admin);
+  const removable = (s: EventSignup) => !isEventHost(s.user_id);
+  const hosts = [event.organizer, event.co_host].filter((h): h is MemberSummary => !!h);
+  const coHosted = hosts.length === 2;
   const isManaging = managing && canManage && roster.some(removable);
   const editOuting = () => navigation.navigate('EditEvent', { eventId: event.id });
 
@@ -194,67 +229,78 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                 if (width && height) setImageAspectRatio(width / height);
               }}
             />
-            {isOrganizer && <EditButton onPress={editOuting} style={styles.editOnImage} />}
+            {canEdit && <EditButton onPress={editOuting} style={styles.editOnImage} />}
           </View>
         )}
         <View style={styles.content}>
 
           {/* Host on the left, outing details on the right, to keep the page short. */}
           <View style={styles.summaryRow} onLayout={(e) => setSummaryWidth(e.nativeEvent.layout.width)}>
-            {event.organizer && (
-              <TouchableOpacity
-                style={styles.organizer}
-                disabled={isGuest}
-                onPress={() =>
-                  navigation.navigate('UserProfile', {
-                    userId: event.organizer!.id,
-                    firstName: event.organizer!.first_name,
-                    image: event.organizer!.images.image_1,
-                  })
-                }
-              >
-                {event.organizer.images.image_1 ? (
-                  <Image source={{ uri: event.organizer.images.image_1 }} style={styles.organizerAvatar} />
-                ) : (
-                  <View style={styles.organizerAvatar} />
-                )}
+            {hosts.length > 0 && (
+              <View style={[styles.organizer, coHosted && styles.organizerPair]}>
+                {/* One photo per host, side by side when there are two. Each opens that host's profile. */}
+                <View style={styles.hostPhotos}>
+                  {hosts.map((host) => (
+                    <TouchableOpacity
+                      key={host.id}
+                      disabled={isGuest}
+                      accessibilityLabel={`${host.first_name}'s profile`}
+                      onPress={() =>
+                        navigation.navigate('UserProfile', {
+                          userId: host.id,
+                          firstName: host.first_name,
+                          image: host.images.image_1,
+                        })
+                      }
+                    >
+                      {host.images.image_1 ? (
+                        <Image source={{ uri: host.images.image_1 }} style={[styles.organizerAvatar, coHosted && styles.pairAvatar]} />
+                      ) : (
+                        <View style={[styles.organizerAvatar, coHosted && styles.pairAvatar]} />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <Text style={styles.organizerText}>Hosted by</Text>
-                <Text style={styles.organizerName} numberOfLines={1}>
-                  {event.organizer.first_name}
+                <Text style={styles.organizerName} numberOfLines={2}>
+                  {hosts.map((h) => h.first_name).join(' & ')}
                 </Text>
-              </TouchableOpacity>
+              </View>
             )}
 
             {/* Start the details a little right of where the second Going photo starts, for breathing room from the host photo. */}
             <View
               style={[
                 styles.details,
+                // With two hosts their photos take up more room, so the details just sit beside them.
                 summaryWidth > 0 && {
-                  paddingLeft: Math.max(0, (summaryWidth / 3 - ROSTER_AVATAR) / 2) + DETAILS_EXTRA_INDENT,
+                  paddingLeft: coHosted
+                    ? spacing.md
+                    : Math.max(0, (summaryWidth / 3 - ROSTER_AVATAR) / 2) + DETAILS_EXTRA_INDENT,
                 },
               ]}
             >
               <View style={styles.metaRow}>
                 <Ionicons name="calendar-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>{formatEventDate(event.start_time)}</Text>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{formatEventDate(event.start_time)}</Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="time-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>{formatEventTimeRange(event.start_time, event.end_time)}</Text>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{formatEventTimeRange(event.start_time, event.end_time)}</Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="location-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>{event.location}</Text>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{event.location}</Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="people-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
                   {spotsTaken}/{event.number_of_spots} spots taken
                 </Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="cash-outline" size={16} color={colors.ocean} />
-                <Text style={styles.metaText}>{event.price > 0 ? `$${event.price} per person` : 'Free'}</Text>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{event.price > 0 ? `$${event.price} per person` : 'Free'}</Text>
               </View>
             </View>
           </View>
@@ -273,7 +319,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             </>
           )}
 
-          {!isGuest && !isOrganizer && !mySignup && (
+          {!isGuest && !isHost && !mySignup && (
             <>
               <Button
                 title={isFull ? 'Outing Full' : "I'm Going"}
@@ -321,11 +367,14 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                   }}
                 >
                   <View>
-                    {item.user?.images.image_1 ? (
-                      <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
-                    ) : (
-                      <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
-                    )}
+                    {/* A blue ring marks members who've paid for their spot. */}
+                    <View style={[styles.avatarRing, item.paid && styles.avatarRingPaid]}>
+                      {item.user?.images.image_1 ? (
+                        <Image source={{ uri: item.user.images.image_1 }} style={styles.rosterAvatar} />
+                      ) : (
+                        <View style={[styles.rosterAvatar, styles.rosterAvatarPlaceholder]} />
+                      )}
+                    </View>
                     {isManaging && removable(item) && (
                       <View style={styles.removeBadge}>
                         <Ionicons name="close" size={16} color={colors.white} />
@@ -339,7 +388,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             />
           )}
 
-          {(mySignup || isOrganizer) && (sharingHere || shareWindow(event).isOpen) && (
+          {(mySignup || isHost) && (sharingHere || shareWindow(event).isOpen) && (
             <TouchableOpacity
               style={styles.liveCard}
               onPress={() => navigation.navigate('LiveMap', { event })}
@@ -358,7 +407,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             </TouchableOpacity>
           )}
 
-          {(mySignup || isOrganizer) && (
+          {(mySignup || isHost) && (
             <Button
               title="Group Chat"
               variant="secondary"
@@ -367,11 +416,15 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             />
           )}
 
-          {mySignup && !isOrganizer && (
+          {mySignup && !isHost && isPaid && !mySignup.paid && (
+            <Button title="Pay For Outing" onPress={handlePay} loading={paying} style={styles.spaced} />
+          )}
+
+          {mySignup && !isHost && (
             <Button title="Cancel My Spot" variant="danger" onPress={handleLeave} style={styles.spaced} />
           )}
 
-          {!isGuest && !isOrganizer && (
+          {!isGuest && !isHost && (
             <TouchableOpacity
               style={styles.reportLink}
               onPress={() => promptReport('event', event.id, 'Outing')}
@@ -421,11 +474,19 @@ const styles = StyleSheet.create({
   organizer: { alignItems: 'center', width: '33.33%' },
   organizerAvatar: { width: 100, height: 100, borderRadius: 50, backgroundColor: colors.border },
   organizerText: { ...typography.caption, marginTop: spacing.xs },
-  organizerName: { ...typography.body, fontWeight: '700' },
+  organizerName: { ...typography.body, fontWeight: '700', textAlign: 'center' },
+  // Two hosts only: the column hugs the two photos, so the left photo lines up with the
+  // description's left edge and the photos can be bigger. Names stay centered under the pair.
+  organizerPair: { width: 'auto', marginLeft: -PAIR_SHIFT_LEFT },
+  // The gap only matters with two hosts: it's the space before the co-host's photo.
+  hostPhotos: { flexDirection: 'row', gap: spacing.xs + 3 },
+  pairAvatar: { width: PAIR_AVATAR, height: PAIR_AVATAR, borderRadius: PAIR_AVATAR / 2 },
   // Line the details up with the host photo (same height), not the photo plus the name under it.
   details: { flex: 1, gap: spacing.xs, minHeight: 100, justifyContent: 'center' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metaText: { ...typography.body, color: colors.slate, flex: 1 },
+  // Two hosts only: the details beside the photos get less room, so their text is 2pt smaller.
+  metaTextPair: { fontSize: typography.body.fontSize - 2 },
   description: { ...typography.body, marginTop: spacing.md, marginLeft: INDENT },
   spaced: { marginTop: spacing.md },
   notCharged: { ...typography.caption, textAlign: 'center', marginTop: spacing.xs },
@@ -456,6 +517,9 @@ const styles = StyleSheet.create({
   rosterRow: { width: '33.33%', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs },
   rosterAvatar: { width: ROSTER_AVATAR, height: ROSTER_AVATAR, borderRadius: ROSTER_AVATAR / 2, backgroundColor: colors.border },
   rosterAvatarPlaceholder: {},
+  // Same size whether paid or not, so the grid doesn't shift when someone pays.
+  avatarRing: { padding: 3, borderRadius: ROSTER_AVATAR / 2 + 6, borderWidth: 3, borderColor: 'transparent' },
+  avatarRingPaid: { borderColor: colors.lake },
   rosterName: { ...typography.body, textAlign: 'center' },
   emptyRoster: { ...typography.caption },
   liveCard: {

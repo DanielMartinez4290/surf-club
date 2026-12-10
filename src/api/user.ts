@@ -1,7 +1,11 @@
 import { api } from './client';
-import type { PublicUser, User } from '../types';
+import type { MemberSummary, PublicUser, User } from '../types';
 
 export const apiGetMe = () => api.post<User>('/api/user/get-user-data').then((r) => r.data);
+
+// Finds other members by name (e.g. to pick a co-host). Leaves out anyone blocked either way.
+export const apiSearchMembers = (q: string) =>
+  api.get<MemberSummary[]>('/api/user/search', { params: { q } }).then((r) => r.data);
 
 export const apiGetPublicProfile = (userId: number) =>
   api.get<PublicUser>(`/api/user/${userId}`).then((r) => r.data);

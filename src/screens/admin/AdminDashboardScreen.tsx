@@ -12,6 +12,8 @@ import { TextField } from '../../components/TextField';
 import { apiGetEventSignups } from '../../api/events';
 import {
   apiAdminAddEventSignup,
+  apiAdminClearPushFailures,
+  apiAdminListPushFailures,
   apiAdminChangeEventOwner,
   apiAdminDeleteEvent,
   apiAdminListEvents,
@@ -25,7 +27,7 @@ import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { parseEventTime } from '../../utils/eventTime';
 import { colors, radii, spacing, typography } from '../../theme';
-import type { Report, SurfEvent, User } from '../../types';
+import type { PushFailure, Report, SurfEvent, User } from '../../types';
 
 const REPORT_TYPE_LABELS: Record<Report['content_type'], string> = {
   user: 'Profile',
@@ -33,6 +35,27 @@ const REPORT_TYPE_LABELS: Record<Report['content_type'], string> = {
   direct_message: 'Direct message',
   group_message: 'Group chat message',
   story: 'Story',
+};
+
+/** How many failed notifications show before "Show all". */
+const FAILURES_SHOWN = 5;
+
+/** Expo's error codes, in plain words. */
+const describePushError = (error: string): string => {
+  switch (error) {
+    case 'DeviceNotRegistered':
+      return 'App deleted or notifications turned off (this phone was removed)';
+    case 'MessageRateExceeded':
+      return 'Too many notifications to this phone at once';
+    case 'MessageTooBig':
+      return 'Message too long to send';
+    case 'InvalidCredentials':
+      return "The app's push setup with Apple or Google needs fixing";
+    case 'RequestFailed':
+      return "Couldn't reach Expo's push service";
+    default:
+      return `Expo error: ${error}`;
+  }
 };
 
 export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
@@ -64,6 +87,37 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
       .catch((error) => setReportsError(toApiError(error).message));
   }, []);
 
+  const [pushFailures, setPushFailures] = useState<PushFailure[]>([]);
+  const [pushFailuresError, setPushFailuresError] = useState<string | null>(null);
+  const [showAllFailures, setShowAllFailures] = useState(false);
+
+  const loadPushFailures = useCallback(() => {
+    apiAdminListPushFailures()
+      .then((list) => {
+        setPushFailures(list);
+        setPushFailuresError(null);
+      })
+      .catch((error) => setPushFailuresError(toApiError(error).message));
+  }, []);
+
+  const clearPushFailures = () => {
+    Alert.alert('Clear failed notifications?', 'This removes the list. New failures will still show up here.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiAdminClearPushFailures();
+            loadPushFailures();
+          } catch (error) {
+            Alert.alert('Could not clear', toApiError(error).message);
+          }
+        },
+      },
+    ]);
+  };
+
   const loadEvents = useCallback(() => {
     apiAdminListEvents()
       .then((list) => {
@@ -79,10 +133,11 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
       apiAdminListUsers().then(setUsers).catch(() => {});
       loadEvents();
       loadReports();
+      loadPushFailures();
       apiAdminListLiveLocations()
         .then((list) => setLiveCount(list.length))
         .catch(() => setLiveCount(null));
-    }, [loadEvents, loadReports])
+    }, [loadEvents, loadReports, loadPushFailures])
   );
 
   const resolveReport = async (report: Report, action: 'dismiss' | 'remove_content' | 'remove_user') => {
@@ -310,6 +365,40 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
           );
         })}
 
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, styles.sectionTitleInline]}>
+            Failed Notifications ({pushFailures.length === 100 ? '100+' : pushFailures.length})
+          </Text>
+          {pushFailures.length > 0 && (
+            <TouchableOpacity onPress={clearPushFailures} hitSlop={8} accessibilityRole="button">
+              <Text style={[styles.action, styles.actionDanger]}>Clear</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        {pushFailuresError ? (
+          <Text style={styles.error}>Couldn't load failed notifications: {pushFailuresError}</Text>
+        ) : pushFailures.length === 0 ? (
+          <Text style={styles.empty}>Every notification has gone out.</Text>
+        ) : null}
+        {(showAllFailures ? pushFailures : pushFailures.slice(0, FAILURES_SHOWN)).map((failure) => (
+          <View key={failure.id} style={styles.eventCard}>
+            <Text style={styles.eventTitle}>
+              {failure.user ? `${failure.user.first_name} ${failure.user.last_name}` : 'A former member'} wasn't notified
+            </Text>
+            <Text style={styles.eventMeta}>
+              {dayjs(failure.created_at).format('MMM D, h:mm A')} · {describePushError(failure.error)}
+            </Text>
+            <Text style={styles.reportQuote} numberOfLines={2}>
+              {failure.title}: {failure.body}
+            </Text>
+          </View>
+        ))}
+        {pushFailures.length > FAILURES_SHOWN && (
+          <TouchableOpacity onPress={() => setShowAllFailures((v) => !v)} accessibilityRole="button">
+            <Text style={styles.action}>{showAllFailures ? 'Show fewer' : `Show all ${pushFailures.length}`}</Text>
+          </TouchableOpacity>
+        )}
+
         <Text style={styles.sectionTitle}>Outings ({events.length})</Text>
         {eventsError ? (
           <Text style={styles.error}>Couldn't load outings: {eventsError}</Text>
@@ -339,6 +428,7 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
                   <Text style={styles.eventMeta}>{parseEventTime(event.start_time).format('ddd, MMM D · h:mm A')}</Text>
                   <Text style={styles.eventMeta}>
                     Owner: {isMine ? 'You' : event.organizer?.first_name ?? 'Unknown'}
+                    {event.co_host ? ` · Co-host: ${event.co_host.id === user?.id ? 'You' : event.co_host.first_name}` : ''}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -454,6 +544,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
   heading: { ...typography.title, fontSize: 22 },
   liveNote: { ...typography.caption, marginBottom: spacing.sm },
+  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  sectionTitleInline: { flex: 1 },
   sectionTitle: {
     ...typography.caption,
     textTransform: 'uppercase',

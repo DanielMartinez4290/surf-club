@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { api } from './client';
-import type { EventSignup, SignupRole, SurfEvent } from '../types';
+import type { EventSignup, PaymentMethod, SignupRole, SurfEvent } from '../types';
 
 export const apiUploadEventPhoto = async (uri: string) => {
   const form = new FormData();
@@ -41,6 +41,8 @@ export interface CreateEventParams {
   /** 0 spectator spots means surfers only. */
   spectator_spots?: number;
   spectator_price?: number;
+  /** Ways members may pay; null accepts every way the club takes. */
+  payment_methods?: PaymentMethod[] | null;
 }
 
 export const apiCreateEvent = (params: CreateEventParams) =>
@@ -80,16 +82,26 @@ export const apiConfirmSignupPayment = (signupId: number, payment_intent_id: str
     .post<EventSignup>(`/api/event-signup/${signupId}/confirm-payment`, { payment_intent_id })
     .then((r) => r.data);
 
-// Which ways to pay the app should offer: card (Stripe) and/or the club's Venmo.
-export const apiGetPaymentOptions = () =>
-  api.get<{ card: boolean; venmo_username: string | null }>('/api/payment-options').then((r) => r.data);
+export interface PaymentOptions {
+  card: boolean;
+  venmo_username: string | null;
+  /** The club's Zelle email or phone number. */
+  zelle_recipient?: string | null;
+}
+
+// Which ways to pay the app should offer: card (Stripe, with Apple Pay), the club's Venmo and/or Zelle.
+export const apiGetPaymentOptions = () => api.get<PaymentOptions>('/api/payment-options').then((r) => r.data);
 
 // You've sent the outing's price on Venmo; the hosts are told to check and confirm it.
 export const apiVenmoSent = (signupId: number) =>
   api.post<EventSignup>(`/api/event-signup/${signupId}/venmo-sent`).then((r) => r.data);
 
-// A host or admin confirms a payment made outside the app (Venmo, or cash as 'other').
-export const apiMarkPaid = (signupId: number, via: 'venmo' | 'other' = 'venmo') =>
+// You've sent the outing's price on Zelle; the hosts are told to check and confirm it.
+export const apiZelleSent = (signupId: number) =>
+  api.post<EventSignup>(`/api/event-signup/${signupId}/zelle-sent`).then((r) => r.data);
+
+// A host or admin confirms a payment made outside the app (Venmo, Zelle, or cash as 'other').
+export const apiMarkPaid = (signupId: number, via: 'venmo' | 'zelle' | 'other' = 'venmo') =>
   api.post<EventSignup>(`/api/event-signup/${signupId}/mark-paid`, { via }).then((r) => r.data);
 
 // Undoes a mistaken confirmation (not for card payments, which are refunded in Stripe).

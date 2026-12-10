@@ -2,7 +2,7 @@ module.exports = {
   expo: {
     name: 'Wakesurf Club',
     slug: 'surf-club-atx',
-    version: '1.3.3',
+    version: '1.4.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -67,6 +67,9 @@ module.exports = {
       [
         '@stripe/stripe-react-native',
         {
+          // Apple Pay in the card payment sheet. Must match the Merchant ID in the Apple
+          // Developer account, which is linked to Stripe with Stripe's Apple Pay certificate.
+          merchantIdentifier: 'merchant.com.surfclub.app',
           enableGooglePay: false,
         },
       ],

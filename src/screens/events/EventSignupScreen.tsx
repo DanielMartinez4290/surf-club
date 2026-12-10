@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import dayjs from 'dayjs';
 import { formatEventDate, formatEventTimeRange } from '../../utils/eventTime';
 import { initStripe, useStripe } from '@stripe/stripe-react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Button } from '../../components/Button';
 import {
   apiCancelSignup,
@@ -18,13 +19,15 @@ import {
   apiMarkUnpaid,
   apiStartSignupPayment,
   apiVenmoSent,
+  apiZelleSent,
+  type PaymentOptions,
 } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { promptReport } from '../../utils/moderation';
 import { getActiveShare, shareWindow, stopLiveShare } from '../../location/liveShare';
 import { colors, layout, radii, spacing, typography } from '../../theme';
-import type { EventSignup, MemberSummary, SignupRole, SurfEvent } from '../../types';
+import type { EventSignup, MemberSummary, PaymentMethod, SignupRole, SurfEvent } from '../../types';
 
 /** Share of the outing photo's height trimmed off the top, and again off the bottom. */
 const IMAGE_TRIM = 0.1;
@@ -37,6 +40,19 @@ const PAIR_AVATAR = 84;
 const PAIR_SHIFT_LEFT = 8;
 /** Extra space between the host photo and the outing details. */
 const DETAILS_EXTRA_INDENT = 20;
+/** Apple Pay merchant ID; must match merchantIdentifier in the Stripe plugin in app.config.js. */
+const APPLE_PAY_MERCHANT_ID = 'merchant.com.surfclub.app';
+
+/** Ways to pay outside the app, which a host confirms. */
+type OfflineService = 'venmo' | 'zelle';
+const OFFLINE_NAMES: Record<OfflineService, string> = { venmo: 'Venmo', zelle: 'Zelle' };
+/** How someone paid, as shown to hosts: "Dana has paid by Zelle." */
+const PAID_VIA_LABELS: Record<string, string> = {
+  stripe: ' by card',
+  venmo: ' by Venmo',
+  zelle: ' by Zelle',
+  other: ' in cash',
+};
 
 export const EventSignupScreen = ({ navigation, route }: { navigation: any; route: any }) => {
   const { eventId } = route.params;
@@ -49,10 +65,11 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   const [signups, setSignups] = useState<EventSignup[]>([]);
   const [joining, setJoining] = useState(false);
   const [paying, setPaying] = useState(false);
-  // How members can pay: card (Stripe) and/or the club's Venmo, set by admins.
-  const [paymentOptions, setPaymentOptions] = useState<{ card: boolean; venmo_username: string | null } | null>(null);
-  // Set while the member is off in the Venmo app, so we can ask whether they sent it when they come back.
-  const awaitingVenmo = useRef(false);
+  // How members can pay: card (Stripe, with Apple Pay on iPhone), the club's Venmo and/or Zelle, set by admins.
+  const [paymentOptions, setPaymentOptions] = useState<PaymentOptions | null>(null);
+  // Set while the member is off paying in Venmo or their bank's app, so we can ask whether they
+  // sent it when they come back.
+  const awaitingOffline = useRef<OfflineService | null>(null);
   // Organizer (or admin) editing who's going: shows a remove button on each member.
   const [managing, setManaging] = useState(false);
   // Matches the box to the photo's own proportions once it loads, so "cover"
@@ -119,10 +136,12 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
       const checkout = await apiStartSignupPayment(mySignup.id);
 
       // The API says which Stripe account (test or live) to use, so the app needs no key of its own.
-      await initStripe({ publishableKey: checkout.publishable_key });
+      await initStripe({ publishableKey: checkout.publishable_key, merchantIdentifier: APPLE_PAY_MERCHANT_ID });
       const { error: initError } = await initPaymentSheet({
         paymentIntentClientSecret: checkout.client_secret,
         merchantDisplayName: 'Wakesurf Club',
+        // Shows Apple Pay above the card form on iPhones with a card in Wallet.
+        applePay: { merchantCountryCode: 'US' },
         primaryButtonLabel: `Pay $${myPrice}`,
       });
       if (initError) throw new Error(initError.message);
@@ -157,7 +176,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     if (!event || !username) return;
     const note = `${event.title}${user ? ` – ${user.first_name}` : ''}`;
     const query = `txn=pay&amount=${encodeURIComponent(String(myPrice))}&note=${encodeURIComponent(note)}`;
-    awaitingVenmo.current = true;
+    awaitingOffline.current = 'venmo';
     try {
       await Linking.openURL(`venmo://paycharge?${query}&recipients=${encodeURIComponent(username)}`);
     } catch {
@@ -165,56 +184,78 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
       try {
         await Linking.openURL(`https://venmo.com/${encodeURIComponent(username)}?${query}`);
       } catch {
-        awaitingVenmo.current = false;
+        awaitingOffline.current = null;
         Alert.alert("Couldn't open Venmo", `Send $${myPrice} to @${username} on Venmo, with the note "${note}".`);
       }
     }
   };
 
-  // Back from Venmo: ask whether they sent it, and if so let the hosts know to confirm it.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || !awaitingVenmo.current || !event || !mySignup) return;
-      awaitingVenmo.current = false;
-      Alert.alert('Did you send it?', `Did you send $${myPrice} on Venmo?`, [
-        { text: 'Not yet', style: 'cancel' },
+  // Tells the hosts the member sent a Venmo or Zelle payment, for them to check and confirm.
+  const markOfflineSent = useCallback(
+    async (service: OfflineService) => {
+      if (!mySignup) return;
+      try {
+        await (service === 'venmo' ? apiVenmoSent(mySignup.id) : apiZelleSent(mySignup.id));
+        await load();
+        Alert.alert('Thanks!', `The hosts will confirm your payment once it shows up in ${OFFLINE_NAMES[service]}.`);
+      } catch (error) {
+        Alert.alert('Could not update', toApiError(error).message);
+      }
+    },
+    [mySignup, load],
+  );
+
+  // Zelle has no link that opens a payment, so the app shows who to pay, copies it, and the
+  // member sends it from their bank's app. They say so when they come back (see below).
+  const payByZelle = () => {
+    const recipient = paymentOptions?.zelle_recipient;
+    if (!event || !recipient) return;
+    const memo = `${event.title}${user ? ` – ${user.first_name}` : ''}`;
+    Alert.alert(
+      'Pay with Zelle',
+      `Send $${myPrice} to ${recipient} with Zelle in your bank's app, with the memo "${memo}".`,
+      [
         {
-          text: 'Yes, I sent it',
+          text: `Copy ${recipient}`,
           onPress: async () => {
-            try {
-              await apiVenmoSent(mySignup.id);
-              await load();
-              Alert.alert('Thanks!', "The hosts will confirm your payment once it shows up in Venmo.");
-            } catch (error) {
-              Alert.alert('Could not update', toApiError(error).message);
-            }
+            await Clipboard.setStringAsync(recipient);
+            awaitingOffline.current = 'zelle';
+            Alert.alert('Copied', `${recipient} is copied. Open your bank's app and send $${myPrice} with Zelle, then come back here.`);
           },
         },
+        { text: 'I already sent it', onPress: () => markOfflineSent('zelle') },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  };
+
+  // Back from Venmo or the bank's app: ask whether they sent it, and if so let the hosts know.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      const service = awaitingOffline.current;
+      if (state !== 'active' || !service || !event || !mySignup) return;
+      awaitingOffline.current = null;
+      Alert.alert('Did you send it?', `Did you send $${myPrice} on ${OFFLINE_NAMES[service]}?`, [
+        { text: 'Not yet', style: 'cancel' },
+        { text: 'Yes, I sent it', onPress: () => markOfflineSent(service) },
       ]);
     });
     return () => sub.remove();
-  }, [event, mySignup, myPrice, load]);
+  }, [event, mySignup, myPrice, markOfflineSent]);
 
-  // Card, Venmo, or a choice between them, depending on what the club has set up.
-  const handlePay = () => {
-    if (!event) return;
-    const card = paymentOptions?.card ?? true;
-    const venmo = !!paymentOptions?.venmo_username;
-    if (card && venmo) {
-      Alert.alert('Pay for this outing', `How would you like to pay $${myPrice}?`, [
-        { text: 'Card', onPress: payByCard },
-        { text: 'Venmo', onPress: payByVenmo },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-    } else if (venmo) {
-      payByVenmo();
-    } else {
-      payByCard();
-    }
-  };
+  // The ways to pay shown in the Pay For Outing section, depending on what the club has set up:
+  // card (with Apple Pay on iPhone), Venmo and/or Zelle, limited to what the hosts accept for
+  // this outing (no list means every way).
+  const accepts = (m: PaymentMethod) => !event?.payment_methods?.length || event.payment_methods.includes(m);
+  const payMethods: { key: PaymentMethod; title: string; onPress: () => void }[] = [];
+  if ((paymentOptions?.card ?? true) && accepts('card')) {
+    payMethods.push({ key: 'card', title: Platform.OS === 'ios' ? 'Pay with Card or Apple Pay' : 'Pay with Card', onPress: payByCard });
+  }
+  if (paymentOptions?.venmo_username && accepts('venmo')) payMethods.push({ key: 'venmo', title: 'Pay with Venmo', onPress: payByVenmo });
+  if (paymentOptions?.zelle_recipient && accepts('zelle')) payMethods.push({ key: 'zelle', title: 'Pay with Zelle', onPress: payByZelle });
 
-  // Hosts and admins confirm Venmo (or cash) payments from the Going list.
-  const setPaid = async (signup: EventSignup, paid: boolean, via: 'venmo' | 'other' = 'venmo') => {
+  // Hosts and admins confirm Venmo, Zelle (or cash) payments from the Going list.
+  const setPaid = async (signup: EventSignup, paid: boolean, via: 'venmo' | 'zelle' | 'other' = 'venmo') => {
     try {
       if (paid) await apiMarkPaid(signup.id, via);
       else await apiMarkUnpaid(signup.id);
@@ -232,13 +273,19 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     }
     const name = signup.user?.first_name ?? 'This member';
     const status = signup.paid
-      ? `${name} has paid${signup.paid_via === 'stripe' ? ' by card' : signup.paid_via === 'venmo' ? ' by Venmo' : ''}.`
-      : signup.venmo_sent_at
-        ? `${name} said they sent Venmo on ${dayjs(signup.venmo_sent_at).format('MMM D')}. Check Venmo before confirming.`
-        : `${name} hasn't paid yet.`;
+      ? `${name} has paid${PAID_VIA_LABELS[signup.paid_via ?? ''] ?? ''}.`
+      : signup.zelle_sent_at
+        ? `${name} said they sent Zelle on ${dayjs(signup.zelle_sent_at).format('MMM D')}. Check Zelle before confirming.`
+        : signup.venmo_sent_at
+          ? `${name} said they sent Venmo on ${dayjs(signup.venmo_sent_at).format('MMM D')}. Check Venmo before confirming.`
+          : `${name} hasn't paid yet.`;
     const actions: { text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }[] = [];
     if (!signup.paid) {
-      actions.push({ text: 'Mark Paid (Venmo)', onPress: () => setPaid(signup, true, 'venmo') });
+      // Zelle first when that's what they said they sent; otherwise Venmo first, as before.
+      const venmo = { text: 'Mark Paid (Venmo)', onPress: () => setPaid(signup, true, 'venmo') };
+      const zelle = { text: 'Mark Paid (Zelle)', onPress: () => setPaid(signup, true, 'zelle') };
+      if (signup.zelle_sent_at) actions.push(zelle, venmo);
+      else actions.push(venmo, zelle);
       actions.push({ text: 'Mark Paid (Cash)', onPress: () => setPaid(signup, true, 'other') });
     } else if (signup.paid_via !== 'stripe') {
       actions.push({ text: 'Mark as Unpaid', onPress: () => setPaid(signup, false) });
@@ -551,8 +598,10 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                   </View>
                   <Text style={styles.rosterName}>{item.user?.first_name}</Text>
                   {item.role === 'spectator' && <Text style={styles.spectatorTag}>Spectator</Text>}
-                  {/* Hosts see who says they've sent Venmo, so they know whom to confirm. */}
-                  {canManage && !item.paid && item.venmo_sent_at && <Text style={styles.venmoSent}>Venmo sent</Text>}
+                  {/* Hosts see who says they've sent Venmo or Zelle, so they know whom to confirm. */}
+                  {canManage && !item.paid && (item.zelle_sent_at || item.venmo_sent_at) && (
+                    <Text style={styles.venmoSent}>{item.zelle_sent_at ? 'Zelle sent' : 'Venmo sent'}</Text>
+                  )}
                 </TouchableOpacity>
               )}
               ListEmptyComponent={<Text style={styles.emptyRoster}>No one is going yet.</Text>}
@@ -589,9 +638,22 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
 
           {mySignup && !isHost && isPaid && !mySignup.paid && (
             <>
-              <Button title="Pay For Outing" onPress={handlePay} loading={paying} style={styles.spaced} />
-              {mySignup.venmo_sent_at && (
-                <Text style={styles.notCharged}>You said you sent Venmo. A host will confirm it soon.</Text>
+              <Text style={styles.payTitle}>Pay For Outing · ${myPrice}</Text>
+              {payMethods.map((m, i) => (
+                <Button
+                  key={m.key}
+                  title={m.title}
+                  variant={i === 0 ? 'primary' : 'secondary'}
+                  onPress={m.onPress}
+                  loading={m.key === 'card' && paying}
+                  disabled={paying}
+                  style={styles.payButton}
+                />
+              ))}
+              {(mySignup.zelle_sent_at || mySignup.venmo_sent_at) && (
+                <Text style={styles.notCharged}>
+                  You said you sent {mySignup.zelle_sent_at ? 'Zelle' : 'Venmo'}. A host will confirm it soon.
+                </Text>
               )}
             </>
           )}
@@ -699,6 +761,8 @@ const styles = StyleSheet.create({
   description: { ...typography.body, marginTop: spacing.md, marginLeft: INDENT },
   spaced: { marginTop: spacing.md },
   notCharged: { ...typography.caption, textAlign: 'center', marginTop: spacing.xs },
+  payTitle: { ...typography.heading, marginTop: spacing.lg, marginBottom: spacing.xs },
+  payButton: { marginTop: spacing.sm },
   rosterHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',

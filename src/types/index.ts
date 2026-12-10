@@ -1,3 +1,6 @@
+/** A way to pay for an outing: card (Stripe, with Apple Pay), Venmo or Zelle. */
+export type PaymentMethod = 'card' | 'venmo' | 'zelle';
+
 export type OwnerOrRider = 'Boat Owner' | 'Boat Rider' | 'Owner & Rider';
 
 export interface UserImages {
@@ -77,6 +80,8 @@ export interface SurfEvent {
   spectator_spots: number;
   spectator_price: number;
   spectator_spots_taken: number;
+  /** Ways members may pay for this outing; null or missing means every way the club takes. */
+  payment_methods?: PaymentMethod[] | null;
   organizer?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
   /** Optional second host, with the same say over the outing as the organizer. */
   co_host_id: number | null;
@@ -109,10 +114,12 @@ export interface EventSignup {
   created_at: string;
   /** Whether this member has paid for their spot (paid outings only). */
   paid?: boolean;
-  /** How they paid: stripe (card), venmo or other (e.g. cash). Only for yourself, the hosts and admins. */
-  paid_via?: 'stripe' | 'venmo' | 'other' | null;
+  /** How they paid: stripe (card or Apple Pay), venmo, zelle or other (e.g. cash). Only for yourself, the hosts and admins. */
+  paid_via?: 'stripe' | 'venmo' | 'zelle' | 'other' | null;
   /** When they said they sent a Venmo payment (not yet confirmed). Only for yourself, the hosts and admins. */
   venmo_sent_at?: string | null;
+  /** When they said they sent a Zelle payment (not yet confirmed). Only for yourself, the hosts and admins. */
+  zelle_sent_at?: string | null;
   user?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
 }
 
@@ -137,6 +144,8 @@ export interface GroupMessage {
   /** Video of up to 30 seconds, with its length in seconds. */
   video_url?: string | null;
   video_duration?: number | null;
+  /** A still from the video, shown before it's played. */
+  video_thumbnail_url?: string | null;
   created_at: string;
   user_from?: Pick<User, 'id' | 'first_name' | 'images'>;
 }

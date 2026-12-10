@@ -70,12 +70,33 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
   // The club's Venmo username, offered to members as a way to pay for outings.
   const [venmoUsername, setVenmoUsername] = useState('');
   const [savingVenmo, setSavingVenmo] = useState(false);
+  // The club's Zelle email or phone number, offered the same way.
+  const [zelleRecipient, setZelleRecipient] = useState('');
+  const [savingZelle, setSavingZelle] = useState(false);
 
   useEffect(() => {
     apiAdminGetSettings()
-      .then((settings) => setVenmoUsername(settings.find((s) => s.key === 'venmo_username')?.value ?? ''))
+      .then((settings) => {
+        setVenmoUsername((settings.find((s) => s.key === 'venmo_username')?.value ?? '').trim());
+        setZelleRecipient((settings.find((s) => s.key === 'zelle_recipient')?.value ?? '').trim());
+      })
       .catch(() => {});
   }, []);
+
+  const saveZelle = async () => {
+    const value = zelleRecipient.trim();
+    setSavingZelle(true);
+    try {
+      // An empty value turns Zelle off (the API needs some text, so a single space stands for "none").
+      await apiAdminUpdateSetting('zelle_recipient', value || ' ');
+      setZelleRecipient(value);
+      Alert.alert('Saved', value ? `Members can now pay with Zelle to ${value}.` : 'Zelle is turned off.');
+    } catch (error) {
+      Alert.alert('Could not save', toApiError(error).message);
+    } finally {
+      setSavingZelle(false);
+    }
+  };
 
   const saveVenmo = async () => {
     const value = venmoUsername.trim().replace(/^@/, '');
@@ -347,6 +368,18 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
           placeholder="Wakesurf-Club"
         />
         <Button title="Save Venmo Username" variant="secondary" onPress={saveVenmo} loading={savingVenmo} />
+
+        <Text style={styles.sectionTitle}>Zelle Payments</Text>
+        <TextField
+          label="Club Zelle email or phone (leave blank to turn Zelle off)"
+          value={zelleRecipient}
+          onChangeText={setZelleRecipient}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="email-address"
+          placeholder="payments@example.com"
+        />
+        <Button title="Save Zelle" variant="secondary" onPress={saveZelle} loading={savingZelle} />
 
         <Text style={styles.sectionTitle}>Live Locations{liveCount !== null ? ` (${liveCount})` : ''}</Text>
         <Text style={styles.liveNote}>

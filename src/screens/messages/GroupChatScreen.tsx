@@ -28,6 +28,7 @@ const toGiftedMessage = (m: GroupMessage): VideoChatMessage => ({
   image: m.image_url ?? undefined,
   video: m.video_url ?? undefined,
   videoDuration: m.video_duration,
+  videoThumbnail: m.video_thumbnail_url,
   createdAt: new Date(m.created_at),
   user: {
     _id: m.user_id_from,

@@ -11,11 +11,12 @@ import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
 import { LocationPinPicker } from '../../components/LocationPinPicker';
 import { CoHostField } from '../../components/CoHostField';
+import { PaymentMethodsField } from '../../components/PaymentMethodsField';
 import { type Coords, geocodePlace } from '../../location/geo';
 import { apiCreateEvent, apiUploadEventPhoto } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { colors, radii, spacing, typography } from '../../theme';
-import type { MemberSummary } from '../../types';
+import type { MemberSummary, PaymentMethod } from '../../types';
 
 // This app is wake surfing only, so every outing gets this type.
 const EVENT_TYPE = 'Wake Surfing';
@@ -35,6 +36,8 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
   // Spectators ride along without surfing; 0 spots means surfers only.
   const [spectatorSpots, setSpectatorSpots] = useState('0');
   const [spectatorPrice, setSpectatorPrice] = useState('0');
+  // Ways members may pay; null takes every way the club has set up.
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[] | null>(null);
   const [coHost, setCoHost] = useState<MemberSummary | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -88,6 +91,7 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
         price: parseFloat(price) || 0,
         spectator_spots: parseInt(spectatorSpots, 10) || 0,
         spectator_price: parseFloat(spectatorPrice) || 0,
+        payment_methods: paymentMethods,
         co_host_id: coHost?.id ?? null,
       });
       navigation.goBack();
@@ -160,6 +164,10 @@ export const CreateEventScreen = ({ navigation }: { navigation: any }) => {
               value={spectatorPrice}
               onChangeText={setSpectatorPrice}
             />
+          )}
+          {/* Only matters when someone has something to pay. */}
+          {((parseFloat(price) || 0) > 0 || ((parseInt(spectatorSpots, 10) || 0) > 0 && (parseFloat(spectatorPrice) || 0) > 0)) && (
+            <PaymentMethodsField value={paymentMethods} onChange={setPaymentMethods} />
           )}
           {/* Search leaves out whoever is posting, so they can't pick themselves. */}
           <CoHostField value={coHost} onChange={setCoHost} />

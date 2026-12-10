@@ -68,7 +68,7 @@ export const apiUploadGroupVideo = async (
     type: isMp4 ? 'video/mp4' : 'video/quicktime',
   } as unknown as Blob);
   return api
-    .post<{ url: string; duration: number | null }>('/api/group-messages/upload-video', form, {
+    .post<{ url: string; duration: number | null; thumbnail_url: string | null }>('/api/group-messages/upload-video', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 10 * 60 * 1000,
       onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),

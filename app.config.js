@@ -2,7 +2,7 @@ module.exports = {
   expo: {
     name: 'Wakesurf Club',
     slug: 'surf-club-atx',
-    version: '1.3.1',
+    version: '1.3.2',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',

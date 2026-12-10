@@ -412,24 +412,38 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                 <Ionicons name="location-outline" size={16} color={colors.ocean} />
                 <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{event.location}</Text>
               </View>
-              <View style={styles.metaRow}>
-                <Ionicons name="people-outline" size={16} color={colors.ocean} />
-                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
-                  {hasSpectators
-                    ? `${event.spots_taken}/${event.number_of_spots} surfers · ${event.spectator_spots_taken}/${event.spectator_spots} spectators`
-                    : `${event.spots_taken}/${event.number_of_spots} spots taken`}
-                </Text>
-              </View>
-              <View style={styles.metaRow}>
-                <Ionicons name="cash-outline" size={16} color={colors.ocean} />
-                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
-                  {hasSpectators
-                    ? `${priceLabel(event.price)} surfers · ${priceLabel(event.spectator_price)} spectators`
-                    : event.price > 0
-                      ? `$${event.price} per person`
-                      : 'Free'}
-                </Text>
-              </View>
+              {hasSpectators ? (
+                // One line per group: spots taken and that group's price.
+                <>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="water-outline" size={16} color={colors.ocean} />
+                    <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
+                      {event.spots_taken}/{event.number_of_spots} surfers - {priceLabel(event.price)}
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="sunny-outline" size={16} color={colors.ocean} />
+                    <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
+                      {event.spectator_spots_taken}/{event.spectator_spots} spectators - {priceLabel(event.spectator_price)}
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="people-outline" size={16} color={colors.ocean} />
+                    <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
+                      {event.spots_taken}/{event.number_of_spots} spots taken
+                    </Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Ionicons name="cash-outline" size={16} color={colors.ocean} />
+                    <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
+                      {event.price > 0 ? `$${event.price} per person` : 'Free'}
+                    </Text>
+                  </View>
+                </>
+              )}
             </View>
           </View>
 

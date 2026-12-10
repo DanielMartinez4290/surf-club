@@ -11,6 +11,23 @@ export const apiAdminListUsers = () => api.get<User[]>('/api/admin/users').then(
 export const apiAdminGetUser = (userId: number) =>
   api.get<User>(`/api/admin/users/${userId}`).then((r) => r.data);
 
+// A member's photos, managed by an admin: put a photo in a slot (replacing what's there),
+// remove one (later photos shift up), or reorder (order[i] = current slot moving to slot i + 1).
+export const apiAdminUploadUserImage = async (userId: number, uri: string, slot: number) => {
+  const form = new FormData();
+  form.append('image', { uri, name: `photo-${slot}.jpg`, type: 'image/jpeg' } as unknown as Blob);
+  form.append('slot', String(slot));
+  return api
+    .post<User>(`/api/admin/users/${userId}/images`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+    .then((r) => r.data);
+};
+
+export const apiAdminRemoveUserImage = (userId: number, slot: number) =>
+  api.delete<User>(`/api/admin/users/${userId}/images/${slot}`).then((r) => r.data);
+
+export const apiAdminReorderUserImages = (userId: number, order: number[]) =>
+  api.put<User>(`/api/admin/users/${userId}/images/order`, { order }).then((r) => r.data);
+
 // Admin correcting a member's details. phone_number: '' clears it; leaving a field out keeps it.
 export const apiAdminUpdateUser = (
   userId: number,

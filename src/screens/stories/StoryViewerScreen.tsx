@@ -29,6 +29,7 @@ import { promptBlock, promptReport } from '../../utils/moderation';
 import { colors, radii, spacing, typography } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Story, StoryGroup } from '../../types';
+import { timeAgo } from '../../utils/timeAgo';
 
 const IMAGE_DURATION_MS = 5000;
 const TICK_MS = 50;
@@ -39,15 +40,6 @@ const firstUnseenIndex = (group: StoryGroup) => {
   if (group.is_mine) return 0;
   const i = group.stories.findIndex((s) => !s.viewed);
   return i === -1 ? 0 : i;
-};
-
-const timeAgo = (iso: string) => {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 };
 
 /**

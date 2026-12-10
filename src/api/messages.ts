@@ -36,7 +36,19 @@ export const apiGetGroupConversation = (eventId: number) =>
     .get<GroupMessage[]>('/api/group-messages/conversation', { params: { event_id: eventId } })
     .then((r) => r.data);
 
-export const apiSendGroupMessage = (eventId: number, message: string) =>
+// Text, a photo (an image_url from apiUploadGroupPhoto), or both.
+export const apiSendGroupMessage = (eventId: number, message: string, imageUrl?: string) =>
   api
-    .post<GroupMessage>('/api/group-messages/send', { event_id: eventId, message })
+    .post<GroupMessage>('/api/group-messages/send', { event_id: eventId, message: message || undefined, image_url: imageUrl })
     .then((r) => r.data);
+
+export const apiUploadGroupPhoto = async (eventId: number, uri: string) => {
+  const form = new FormData();
+  form.append('event_id', String(eventId));
+  form.append('image', { uri, name: 'chat-photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+  return api
+    .post<{ url: string }>('/api/group-messages/upload-photo', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    .then((r) => r.data);
+};

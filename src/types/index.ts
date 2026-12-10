@@ -35,6 +35,8 @@ export type PublicUser = Pick<User, 'id' | 'first_name' | 'bio' | 'owner_or_ride
     last_name: string;
     email: string;
     phone_number: string | null;
+    /** When they last used the app; null if not since this started being recorded. */
+    last_login_at?: string | null;
   };
 };
 
@@ -67,9 +69,14 @@ export interface SurfEvent {
   picture_url: string | null;
   start_time: string;
   end_time: string | null;
+  /** Surfer spots, price and how many are taken. */
   number_of_spots: number;
   price: number;
   spots_taken: number;
+  /** Spectators ride along without surfing. 0 spots means the outing is for surfers only. */
+  spectator_spots: number;
+  spectator_price: number;
+  spectator_spots_taken: number;
   organizer?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
   /** Optional second host, with the same say over the outing as the organizer. */
   co_host_id: number | null;
@@ -92,13 +99,20 @@ export interface PushFailure {
 /** The name-and-photos view of another member (never email or phone). */
 export type MemberSummary = Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
 
+export type SignupRole = 'surfer' | 'spectator';
+
 export interface EventSignup {
   id: number;
   event_id: number;
   user_id: number;
+  role: SignupRole;
   created_at: string;
   /** Whether this member has paid for their spot (paid outings only). */
   paid?: boolean;
+  /** How they paid: stripe (card), venmo or other (e.g. cash). Only for yourself, the hosts and admins. */
+  paid_via?: 'stripe' | 'venmo' | 'other' | null;
+  /** When they said they sent a Venmo payment (not yet confirmed). Only for yourself, the hosts and admins. */
+  venmo_sent_at?: string | null;
   user?: Pick<User, 'id' | 'first_name' | 'last_name' | 'images'>;
 }
 
@@ -115,7 +129,11 @@ export interface GroupMessage {
   id: number;
   event_id: number;
   user_id_from: number;
+  /** Shown text. For a photo with no caption this is "📷 Photo" (for older app builds); use caption. */
   message: string;
+  /** What the sender wrote: empty for a photo with no caption. */
+  caption?: string;
+  image_url?: string | null;
   created_at: string;
   user_from?: Pick<User, 'id' | 'first_name' | 'images'>;
 }

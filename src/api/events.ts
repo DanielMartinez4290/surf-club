@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { api } from './client';
-import type { EventSignup, SurfEvent } from '../types';
+import type { EventSignup, SignupRole, SurfEvent } from '../types';
 
 export const apiUploadEventPhoto = async (uri: string) => {
   const form = new FormData();
@@ -38,6 +38,9 @@ export interface CreateEventParams {
   price: number;
   /** Second host's user id, or null for none. */
   co_host_id?: number | null;
+  /** 0 spectator spots means surfers only. */
+  spectator_spots?: number;
+  spectator_price?: number;
 }
 
 export const apiCreateEvent = (params: CreateEventParams) =>
@@ -52,8 +55,8 @@ export const apiGetEventSignups = (eventId: number) =>
   api.get<EventSignup[]>(`/api/event-signup/${eventId}`).then((r) => r.data);
 
 // Joining is always free; members of a paid outing pay afterwards (apiStartSignupPayment).
-export const apiCreateSignup = (event_id: number) =>
-  api.post<EventSignup>('/api/event-signup', { event_id }).then((r) => r.data);
+export const apiCreateSignup = (event_id: number, role: SignupRole = 'surfer') =>
+  api.post<EventSignup>('/api/event-signup', { event_id, role }).then((r) => r.data);
 
 // Cancels your own spot, or (as the outing's organizer or an admin) removes someone else.
 // notify: false removes them without the "you're no longer on the list" push.
@@ -76,3 +79,19 @@ export const apiConfirmSignupPayment = (signupId: number, payment_intent_id: str
   api
     .post<EventSignup>(`/api/event-signup/${signupId}/confirm-payment`, { payment_intent_id })
     .then((r) => r.data);
+
+// Which ways to pay the app should offer: card (Stripe) and/or the club's Venmo.
+export const apiGetPaymentOptions = () =>
+  api.get<{ card: boolean; venmo_username: string | null }>('/api/payment-options').then((r) => r.data);
+
+// You've sent the outing's price on Venmo; the hosts are told to check and confirm it.
+export const apiVenmoSent = (signupId: number) =>
+  api.post<EventSignup>(`/api/event-signup/${signupId}/venmo-sent`).then((r) => r.data);
+
+// A host or admin confirms a payment made outside the app (Venmo, or cash as 'other').
+export const apiMarkPaid = (signupId: number, via: 'venmo' | 'other' = 'venmo') =>
+  api.post<EventSignup>(`/api/event-signup/${signupId}/mark-paid`, { via }).then((r) => r.data);
+
+// Undoes a mistaken confirmation (not for card payments, which are refunded in Stripe).
+export const apiMarkUnpaid = (signupId: number) =>
+  api.delete<EventSignup>(`/api/event-signup/${signupId}/mark-paid`).then((r) => r.data);

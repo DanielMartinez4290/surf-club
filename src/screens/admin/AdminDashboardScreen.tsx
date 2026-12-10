@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -19,13 +19,16 @@ import {
   apiAdminListEvents,
   apiAdminListLiveLocations,
   apiAdminListUsers,
+  apiAdminGetSettings,
   apiAdminSendMassPush,
+  apiAdminUpdateSetting,
   apiAdminUpdateEventDate,
 } from '../../api/admin';
 import { apiAdminListReports, apiAdminResolveReport } from '../../api/moderation';
 import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { parseEventTime } from '../../utils/eventTime';
+import { timeAgo } from '../../utils/timeAgo';
 import { colors, radii, spacing, typography } from '../../theme';
 import type { PushFailure, Report, SurfEvent, User } from '../../types';
 
@@ -64,6 +67,30 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
   const [events, setEvents] = useState<SurfEvent[]>([]);
   const [pushMessage, setPushMessage] = useState('');
   const [sending, setSending] = useState(false);
+  // The club's Venmo username, offered to members as a way to pay for outings.
+  const [venmoUsername, setVenmoUsername] = useState('');
+  const [savingVenmo, setSavingVenmo] = useState(false);
+
+  useEffect(() => {
+    apiAdminGetSettings()
+      .then((settings) => setVenmoUsername(settings.find((s) => s.key === 'venmo_username')?.value ?? ''))
+      .catch(() => {});
+  }, []);
+
+  const saveVenmo = async () => {
+    const value = venmoUsername.trim().replace(/^@/, '');
+    setSavingVenmo(true);
+    try {
+      // An empty value turns Venmo off (the API needs some text, so a single space stands for "none").
+      await apiAdminUpdateSetting('venmo_username', value || ' ');
+      setVenmoUsername(value);
+      Alert.alert('Saved', value ? `Members can now pay with Venmo to @${value}.` : 'Venmo is turned off.');
+    } catch (error) {
+      Alert.alert('Could not save', toApiError(error).message);
+    } finally {
+      setSavingVenmo(false);
+    }
+  };
   const [busyEventId, setBusyEventId] = useState<number | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [dateEvent, setDateEvent] = useState<SurfEvent | null>(null);
@@ -257,6 +284,14 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
   };
 
   // Members to choose from: you first, then everyone else, filtered by the search box. The current owner is left out.
+  // Members grid: whoever used the app most recently first; people with no recorded login go
+  // last, in the API's alphabetical order. (The pickers below keep alphabetical order.)
+  const membersByLastLogin = [...users].sort((a, b) => {
+    const at = a.last_login_at ? Date.parse(a.last_login_at) : -Infinity;
+    const bt = b.last_login_at ? Date.parse(b.last_login_at) : -Infinity;
+    return at === bt ? 0 : bt > at ? 1 : -1;
+  });
+
   const ownerCandidates = (() => {
     const q = ownerSearch.trim().toLowerCase();
     return users
@@ -301,6 +336,17 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
         <Text style={styles.sectionTitle}>Send Announcement</Text>
         <TextField label="Message" value={pushMessage} onChangeText={setPushMessage} multiline numberOfLines={2} />
         <Button title="Send to All Members" onPress={handleSendPush} loading={sending} />
+
+        <Text style={styles.sectionTitle}>Venmo Payments</Text>
+        <TextField
+          label="Club Venmo username (leave blank to turn Venmo off)"
+          value={venmoUsername}
+          onChangeText={setVenmoUsername}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="Wakesurf-Club"
+        />
+        <Button title="Save Venmo Username" variant="secondary" onPress={saveVenmo} loading={savingVenmo} />
 
         <Text style={styles.sectionTitle}>Live Locations{liveCount !== null ? ` (${liveCount})` : ''}</Text>
         <Text style={styles.liveNote}>
@@ -452,7 +498,7 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
 
         <Text style={styles.sectionTitle}>Members ({users.length})</Text>
         <View style={styles.memberGrid}>
-          {users.map((item) => (
+          {membersByLastLogin.map((item) => (
             <TouchableOpacity
               key={item.id}
               style={styles.member}
@@ -473,6 +519,10 @@ export const AdminDashboardScreen = ({ navigation }: { navigation: any }) => {
               )}
               <Text style={styles.memberName} numberOfLines={1}>
                 {item.first_name}
+              </Text>
+              {/* When they last used the app, e.g. "2h ago"; this is what the grid is sorted by. */}
+              <Text style={styles.memberSeen} numberOfLines={1}>
+                {item.last_login_at ? (timeAgo(item.last_login_at) === 'now' ? 'Just now' : `${timeAgo(item.last_login_at)} ago`) : '—'}
               </Text>
             </TouchableOpacity>
           ))}
@@ -611,4 +661,5 @@ const styles = StyleSheet.create({
   avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   avatarInitial: { fontSize: 32, color: colors.ocean, fontWeight: '700' },
   memberName: { ...typography.body, textAlign: 'center' },
+  memberSeen: { ...typography.caption, textAlign: 'center', marginTop: -2 },
 });

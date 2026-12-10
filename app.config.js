@@ -2,7 +2,7 @@ module.exports = {
   expo: {
     name: 'Wakesurf Club',
     slug: 'surf-club-atx',
-    version: '1.3.0',
+    version: '1.3.1',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',
@@ -32,7 +32,7 @@ module.exports = {
       [
         'expo-image-picker',
         {
-          photosPermission: 'Wakesurf Club uses your photos to set your profile picture and outing photos.',
+          photosPermission: 'Wakesurf Club uses your photos for your profile picture, outing photos, and photos you share in group chats.',
         },
       ],
       [
@@ -68,7 +68,7 @@ module.exports = {
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         NSPhotoLibraryUsageDescription:
-          'Wakesurf Club uses your photos to set your profile picture and outing photos.',
+          'Wakesurf Club uses your photos for your profile picture, outing photos, and photos you share in group chats.',
         // Hide expo-dev-menu's floating "Tools" gear in dev builds by default (Cmd+D / shake still
         // open the menu). Release builds don't include the dev menu at all.
         EXDevMenuShowFloatingActionButton: false,

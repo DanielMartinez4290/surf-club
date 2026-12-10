@@ -35,6 +35,9 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [numberOfSpots, setNumberOfSpots] = useState('');
   const [price, setPrice] = useState('0');
+  // Spectators ride along without surfing; 0 spots means surfers only.
+  const [spectatorSpots, setSpectatorSpots] = useState('0');
+  const [spectatorPrice, setSpectatorPrice] = useState('0');
   const [ownerId, setOwnerId] = useState<number | undefined>();
   const [coHost, setCoHost] = useState<MemberSummary | null>(null);
   const [saving, setSaving] = useState(false);
@@ -51,6 +54,8 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
       setEndTime(event.end_time ? parseEventTime(event.end_time).toDate() : null);
       setNumberOfSpots(String(event.number_of_spots));
       setPrice(String(event.price));
+      setSpectatorSpots(String(event.spectator_spots ?? 0));
+      setSpectatorPrice(String(event.spectator_price ?? 0));
       setOwnerId(event.user_id);
       setCoHost(event.co_host ?? null);
       setLoaded(true);
@@ -100,6 +105,8 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
         end_time: endTimeValue,
         number_of_spots: parseInt(numberOfSpots, 10),
         price: parseFloat(price) || 0,
+        spectator_spots: parseInt(spectatorSpots, 10) || 0,
+        spectator_price: parseFloat(spectatorPrice) || 0,
         co_host_id: coHost?.id ?? null,
       });
       navigation.goBack();
@@ -164,17 +171,31 @@ export const EditEventScreen = ({ navigation, route }: { navigation: any; route:
           <EndTimeField value={endTime} onChange={setEndTime} start={startTime} />
 
           <TextField
-            label="Number of Spots"
+            label="Surfer Spots"
             keyboardType="number-pad"
             value={numberOfSpots}
             onChangeText={setNumberOfSpots}
           />
           <TextField
-            label="Price per person ($, 0 for free)"
+            label="Surfer Price ($, 0 for free)"
             keyboardType="decimal-pad"
             value={price}
             onChangeText={setPrice}
           />
+          <TextField
+            label="Spectator Spots (0 for surfers only)"
+            keyboardType="number-pad"
+            value={spectatorSpots}
+            onChangeText={setSpectatorSpots}
+          />
+          {(parseInt(spectatorSpots, 10) || 0) > 0 && (
+            <TextField
+              label="Spectator Price ($, 0 for free)"
+              keyboardType="decimal-pad"
+              value={spectatorPrice}
+              onChangeText={setSpectatorPrice}
+            />
+          )}
           <CoHostField value={coHost} onChange={setCoHost} ownerId={ownerId} />
 
           <Button title="Save Changes" onPress={handleSave} loading={saving} style={styles.spaced} />

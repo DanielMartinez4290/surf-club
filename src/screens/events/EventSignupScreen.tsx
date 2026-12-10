@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, AppState, FlatList, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import dayjs from 'dayjs';
 import { formatEventDate, formatEventTimeRange } from '../../utils/eventTime';
 import { initStripe, useStripe } from '@stripe/stripe-react-native';
 import { Button } from '../../components/Button';
@@ -12,14 +13,18 @@ import {
   apiCreateSignup,
   apiGetEvent,
   apiGetEventSignups,
+  apiGetPaymentOptions,
+  apiMarkPaid,
+  apiMarkUnpaid,
   apiStartSignupPayment,
+  apiVenmoSent,
 } from '../../api/events';
 import { toApiError } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { promptReport } from '../../utils/moderation';
 import { getActiveShare, shareWindow, stopLiveShare } from '../../location/liveShare';
 import { colors, layout, radii, spacing, typography } from '../../theme';
-import type { EventSignup, MemberSummary, SurfEvent } from '../../types';
+import type { EventSignup, MemberSummary, SignupRole, SurfEvent } from '../../types';
 
 /** Share of the outing photo's height trimmed off the top, and again off the bottom. */
 const IMAGE_TRIM = 0.1;
@@ -44,6 +49,10 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   const [signups, setSignups] = useState<EventSignup[]>([]);
   const [joining, setJoining] = useState(false);
   const [paying, setPaying] = useState(false);
+  // How members can pay: card (Stripe) and/or the club's Venmo, set by admins.
+  const [paymentOptions, setPaymentOptions] = useState<{ card: boolean; venmo_username: string | null } | null>(null);
+  // Set while the member is off in the Venmo app, so we can ask whether they sent it when they come back.
+  const awaitingVenmo = useRef(false);
   // Organizer (or admin) editing who's going: shows a remove button on each member.
   const [managing, setManaging] = useState(false);
   // Matches the box to the photo's own proportions once it loads, so "cover"
@@ -66,6 +75,10 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!isGuest) apiGetPaymentOptions().then(setPaymentOptions).catch(() => {});
+  }, [isGuest]);
+
   // Whether this phone is currently sharing "on my way" for this outing (refreshes when coming back from the map).
   const [sharingHere, setSharingHere] = useState(false);
   useEffect(() => {
@@ -80,11 +93,16 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   // Admins can edit any outing, not just their own.
   const canEdit = isHost || !!user?.is_admin;
 
-  const handleJoin = async () => {
+  // Surfers and spectators pay different prices.
+  const priceFor = (role: SignupRole | undefined) =>
+    !event ? 0 : role === 'spectator' ? event.spectator_price : event.price;
+  const myPrice = priceFor(mySignup?.role);
+
+  const handleJoin = async (role: SignupRole = 'surfer') => {
     if (!event) return;
     setJoining(true);
     try {
-      await apiCreateSignup(event.id);
+      await apiCreateSignup(event.id, role);
       await load();
     } catch (error) {
       Alert.alert('Could not join', toApiError(error).message);
@@ -94,7 +112,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   };
 
   // Pays for a spot the member already has, through Stripe's card sheet.
-  const handlePay = async () => {
+  const payByCard = async () => {
     if (!event || !mySignup) return;
     setPaying(true);
     try {
@@ -105,7 +123,7 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
       const { error: initError } = await initPaymentSheet({
         paymentIntentClientSecret: checkout.client_secret,
         merchantDisplayName: 'Wakesurf Club',
-        primaryButtonLabel: `Pay $${event.price}`,
+        primaryButtonLabel: `Pay $${myPrice}`,
       });
       if (initError) throw new Error(initError.message);
 
@@ -130,6 +148,104 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
     } finally {
       setPaying(false);
     }
+  };
+
+  // Opens Venmo with the club's username, the price and a note filled in. Venmo can't tell the
+  // app whether it went through, so the member says so when they come back (see below).
+  const payByVenmo = async () => {
+    const username = paymentOptions?.venmo_username;
+    if (!event || !username) return;
+    const note = `${event.title}${user ? ` – ${user.first_name}` : ''}`;
+    const query = `txn=pay&amount=${encodeURIComponent(String(myPrice))}&note=${encodeURIComponent(note)}`;
+    awaitingVenmo.current = true;
+    try {
+      await Linking.openURL(`venmo://paycharge?${query}&recipients=${encodeURIComponent(username)}`);
+    } catch {
+      // No Venmo app: the web link opens Venmo's site, which offers the app or a browser checkout.
+      try {
+        await Linking.openURL(`https://venmo.com/${encodeURIComponent(username)}?${query}`);
+      } catch {
+        awaitingVenmo.current = false;
+        Alert.alert("Couldn't open Venmo", `Send $${myPrice} to @${username} on Venmo, with the note "${note}".`);
+      }
+    }
+  };
+
+  // Back from Venmo: ask whether they sent it, and if so let the hosts know to confirm it.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !awaitingVenmo.current || !event || !mySignup) return;
+      awaitingVenmo.current = false;
+      Alert.alert('Did you send it?', `Did you send $${myPrice} on Venmo?`, [
+        { text: 'Not yet', style: 'cancel' },
+        {
+          text: 'Yes, I sent it',
+          onPress: async () => {
+            try {
+              await apiVenmoSent(mySignup.id);
+              await load();
+              Alert.alert('Thanks!', "The hosts will confirm your payment once it shows up in Venmo.");
+            } catch (error) {
+              Alert.alert('Could not update', toApiError(error).message);
+            }
+          },
+        },
+      ]);
+    });
+    return () => sub.remove();
+  }, [event, mySignup, myPrice, load]);
+
+  // Card, Venmo, or a choice between them, depending on what the club has set up.
+  const handlePay = () => {
+    if (!event) return;
+    const card = paymentOptions?.card ?? true;
+    const venmo = !!paymentOptions?.venmo_username;
+    if (card && venmo) {
+      Alert.alert('Pay for this outing', `How would you like to pay $${myPrice}?`, [
+        { text: 'Card', onPress: payByCard },
+        { text: 'Venmo', onPress: payByVenmo },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    } else if (venmo) {
+      payByVenmo();
+    } else {
+      payByCard();
+    }
+  };
+
+  // Hosts and admins confirm Venmo (or cash) payments from the Going list.
+  const setPaid = async (signup: EventSignup, paid: boolean, via: 'venmo' | 'other' = 'venmo') => {
+    try {
+      if (paid) await apiMarkPaid(signup.id, via);
+      else await apiMarkUnpaid(signup.id);
+      await load();
+    } catch (error) {
+      Alert.alert('Could not update payment', toApiError(error).message);
+    }
+  };
+
+  // Tapping someone while managing Going: payment options on paid outings, then removal.
+  const manageMember = (signup: EventSignup) => {
+    if (!event || priceFor(signup.role) <= 0) {
+      confirmRemove(signup);
+      return;
+    }
+    const name = signup.user?.first_name ?? 'This member';
+    const status = signup.paid
+      ? `${name} has paid${signup.paid_via === 'stripe' ? ' by card' : signup.paid_via === 'venmo' ? ' by Venmo' : ''}.`
+      : signup.venmo_sent_at
+        ? `${name} said they sent Venmo on ${dayjs(signup.venmo_sent_at).format('MMM D')}. Check Venmo before confirming.`
+        : `${name} hasn't paid yet.`;
+    const actions: { text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }[] = [];
+    if (!signup.paid) {
+      actions.push({ text: 'Mark Paid (Venmo)', onPress: () => setPaid(signup, true, 'venmo') });
+      actions.push({ text: 'Mark Paid (Cash)', onPress: () => setPaid(signup, true, 'other') });
+    } else if (signup.paid_via !== 'stripe') {
+      actions.push({ text: 'Mark as Unpaid', onPress: () => setPaid(signup, false) });
+    }
+    actions.push({ text: 'Remove from Outing', style: 'destructive', onPress: () => confirmRemove(signup) });
+    actions.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert(signup.user ? `${signup.user.first_name} ${signup.user.last_name ?? ''}`.trim() : 'Member', status, actions);
   };
 
   const confirmRemove = (signup: EventSignup) => {
@@ -199,9 +315,13 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
   if (!event) return null;
 
   // Guests don't load the roster, so they go by the count the outing itself reports.
-  const spotsTaken = isGuest ? event.spots_taken : signups.length;
-  const isFull = spotsTaken >= event.number_of_spots;
-  const isPaid = event.price > 0;
+  // Surfers and spectators fill up separately; 0 spectator spots means surfers only.
+  const hasSpectators = event.spectator_spots > 0;
+  const surferFull = event.spots_taken >= event.number_of_spots;
+  const spectatorFull = event.spectator_spots_taken >= event.spectator_spots;
+  const isFull = surferFull && (!hasSpectators || spectatorFull);
+  const isPaid = myPrice > 0;
+  const priceLabel = (price: number) => (price > 0 ? `$${price}` : 'Free');
   // Going lists guests only. The hosts are already shown above, so leaving them out (even if
   // they also tapped I'm Going) makes it clear who's coming along.
   const isEventHost = (userId: number) => userId === event.user_id || userId === event.co_host_id;
@@ -295,12 +415,20 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
               <View style={styles.metaRow}>
                 <Ionicons name="people-outline" size={16} color={colors.ocean} />
                 <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
-                  {spotsTaken}/{event.number_of_spots} spots taken
+                  {hasSpectators
+                    ? `${event.spots_taken}/${event.number_of_spots} surfers · ${event.spectator_spots_taken}/${event.spectator_spots} spectators`
+                    : `${event.spots_taken}/${event.number_of_spots} spots taken`}
                 </Text>
               </View>
               <View style={styles.metaRow}>
                 <Ionicons name="cash-outline" size={16} color={colors.ocean} />
-                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>{event.price > 0 ? `$${event.price} per person` : 'Free'}</Text>
+                <Text style={[styles.metaText, coHosted && styles.metaTextPair]}>
+                  {hasSpectators
+                    ? `${priceLabel(event.price)} surfers · ${priceLabel(event.spectator_price)} spectators`
+                    : event.price > 0
+                      ? `$${event.price} per person`
+                      : 'Free'}
+                </Text>
               </View>
             </View>
           </View>
@@ -319,15 +447,41 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
             </>
           )}
 
-          {!isGuest && !isHost && !mySignup && (
+          {!isGuest && !isHost && !mySignup && !hasSpectators && (
             <>
               <Button
                 title={isFull ? 'Outing Full' : "I'm Going"}
-                onPress={handleJoin}
+                onPress={() => handleJoin('surfer')}
                 loading={joining}
                 disabled={isFull}
                 style={styles.spaced}
               />
+              {!isFull && <Text style={styles.notCharged}>You will not be charged at this time.</Text>}
+            </>
+          )}
+
+          {/* Outings with spectator spots: pick how you're coming, each with its own price. */}
+          {!isGuest && !isHost && !mySignup && hasSpectators && (
+            <>
+              <Text style={styles.joinHeading}>How are you coming?</Text>
+              <View style={styles.roleRow}>
+                <RoleOption
+                  title="Surfer"
+                  icon="water-outline"
+                  price={priceLabel(event.price)}
+                  spotsLeft={event.number_of_spots - event.spots_taken}
+                  disabled={surferFull || joining}
+                  onPress={() => handleJoin('surfer')}
+                />
+                <RoleOption
+                  title="Spectator"
+                  icon="sunny-outline"
+                  price={priceLabel(event.spectator_price)}
+                  spotsLeft={event.spectator_spots - event.spectator_spots_taken}
+                  disabled={spectatorFull || joining}
+                  onPress={() => handleJoin('spectator')}
+                />
+              </View>
               {!isFull && <Text style={styles.notCharged}>You will not be charged at this time.</Text>}
             </>
           )}
@@ -353,10 +507,10 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                 <TouchableOpacity
                   style={styles.rosterRow}
                   disabled={!item.user}
-                  accessibilityLabel={isManaging && removable(item) ? `Remove ${item.user?.first_name}` : undefined}
+                  accessibilityLabel={isManaging && removable(item) ? `Manage ${item.user?.first_name}` : undefined}
                   onPress={() => {
                     if (isManaging && removable(item)) {
-                      confirmRemove(item);
+                      manageMember(item);
                     } else if (item.user) {
                       navigation.navigate('UserProfile', {
                         userId: item.user.id,
@@ -382,6 +536,9 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
                     )}
                   </View>
                   <Text style={styles.rosterName}>{item.user?.first_name}</Text>
+                  {item.role === 'spectator' && <Text style={styles.spectatorTag}>Spectator</Text>}
+                  {/* Hosts see who says they've sent Venmo, so they know whom to confirm. */}
+                  {canManage && !item.paid && item.venmo_sent_at && <Text style={styles.venmoSent}>Venmo sent</Text>}
                 </TouchableOpacity>
               )}
               ListEmptyComponent={<Text style={styles.emptyRoster}>No one is going yet.</Text>}
@@ -417,7 +574,12 @@ export const EventSignupScreen = ({ navigation, route }: { navigation: any; rout
           )}
 
           {mySignup && !isHost && isPaid && !mySignup.paid && (
-            <Button title="Pay For Outing" onPress={handlePay} loading={paying} style={styles.spaced} />
+            <>
+              <Button title="Pay For Outing" onPress={handlePay} loading={paying} style={styles.spaced} />
+              {mySignup.venmo_sent_at && (
+                <Text style={styles.notCharged}>You said you sent Venmo. A host will confirm it soon.</Text>
+              )}
+            </>
           )}
 
           {mySignup && !isHost && (
@@ -452,6 +614,39 @@ const EditButton = ({ onPress, style }: { onPress: () => void; style?: object })
     <Ionicons name="pencil" size={18} color={colors.white} />
   </TouchableOpacity>
 );
+
+/** One of the "How are you coming?" choices: surfer or spectator, with its price and spots left. */
+const RoleOption = ({
+  title,
+  icon,
+  price,
+  spotsLeft,
+  disabled,
+  onPress,
+}: {
+  title: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  price: string;
+  spotsLeft: number;
+  disabled: boolean;
+  onPress: () => void;
+}) => {
+  const full = spotsLeft <= 0;
+  return (
+    <TouchableOpacity
+      style={[styles.roleOption, disabled && styles.roleOptionDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={full ? `${title}: full` : `Join as ${title.toLowerCase()}, ${price}`}
+    >
+      <Ionicons name={icon} size={26} color={full ? colors.slate : colors.ocean} />
+      <Text style={styles.roleTitle}>{title}</Text>
+      <Text style={[styles.rolePrice, full && styles.roleMuted]}>{price}</Text>
+      <Text style={styles.roleSpots}>{full ? 'Full' : `${spotsLeft} spot${spotsLeft === 1 ? '' : 's'} left`}</Text>
+    </TouchableOpacity>
+  );
+};
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.sand },
@@ -521,6 +716,25 @@ const styles = StyleSheet.create({
   avatarRing: { padding: 3, borderRadius: ROSTER_AVATAR / 2 + 6, borderWidth: 3, borderColor: 'transparent' },
   avatarRingPaid: { borderColor: colors.lake },
   rosterName: { ...typography.body, textAlign: 'center' },
+  spectatorTag: { ...typography.caption, color: colors.slate, fontWeight: '600', marginTop: -2 },
+  joinHeading: { ...typography.heading, marginTop: spacing.lg, marginBottom: spacing.sm },
+  roleRow: { flexDirection: 'row', gap: spacing.md },
+  roleOption: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 2,
+    borderColor: colors.ocean,
+    backgroundColor: colors.white,
+    gap: 2,
+  },
+  roleOptionDisabled: { opacity: 0.5, borderColor: colors.border },
+  roleTitle: { ...typography.body, fontWeight: '700', marginTop: spacing.xs },
+  rolePrice: { fontSize: 24, fontWeight: '800', color: colors.ocean },
+  roleMuted: { color: colors.slate },
+  roleSpots: { ...typography.caption },
+  venmoSent: { ...typography.caption, color: colors.lake, fontWeight: '700', marginTop: -2 },
   emptyRoster: { ...typography.caption },
   liveCard: {
     flexDirection: 'row',

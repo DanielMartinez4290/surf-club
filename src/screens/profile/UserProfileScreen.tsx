@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -165,6 +166,14 @@ export const UserProfileScreen = ({ route, navigation }: { route: any; navigatio
               </Text>
             ) : (
               <Text style={[styles.adminValue, styles.adminMissing]}>No phone number</Text>
+            )}
+            <Text style={styles.adminLabel}>Last Login</Text>
+            {profile.admin_details.last_login_at ? (
+              <Text style={styles.adminValue}>
+                {dayjs(profile.admin_details.last_login_at).format('ddd, MMM D, YYYY · h:mm A')}
+              </Text>
+            ) : (
+              <Text style={[styles.adminValue, styles.adminMissing]}>Not yet recorded</Text>
             )}
           </View>
         )}

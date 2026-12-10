@@ -118,10 +118,24 @@ export const EventsScreen = ({ navigation }: { navigation: any }) => {
             </Text>
           </View>
           <View style={styles.cardFooter}>
-            <Text style={styles.price}>{item.price > 0 ? `$${item.price}` : 'Free'}</Text>
-            <Text style={styles.spots}>
-              {item.spots_taken}/{item.number_of_spots} spots
-            </Text>
+            <View>
+              <Text style={styles.price}>{item.price > 0 ? `$${item.price}` : 'Free'}</Text>
+              {item.spectator_spots > 0 && (
+                <Text style={styles.spectatorLine}>
+                  Spectators {item.spectator_price > 0 ? `$${item.spectator_price}` : 'free'}
+                </Text>
+              )}
+            </View>
+            <View style={styles.spotsBlock}>
+              <Text style={styles.spots}>
+                {item.spots_taken}/{item.number_of_spots} {item.spectator_spots > 0 ? 'surfers' : 'spots'}
+              </Text>
+              {item.spectator_spots > 0 && (
+                <Text style={styles.spectatorLine}>
+                  {item.spectator_spots_taken}/{item.spectator_spots} spectators
+                </Text>
+              )}
+            </View>
           </View>
         </View>
       </TouchableOpacity>
@@ -331,6 +345,8 @@ const styles = StyleSheet.create({
   },
   price: { color: PRICE_TEAL, fontSize: 30, fontWeight: '800' },
   spots: { color: 'rgba(255,255,255,0.9)', fontSize: 17 },
+  spotsBlock: { alignItems: 'flex-end' },
+  spectatorLine: { color: 'rgba(255,255,255,0.85)', fontSize: 15, marginTop: 2 },
   empty: { alignItems: 'center', marginTop: spacing.xxl, paddingHorizontal: spacing.xl },
   emptyText: { color: colors.white, fontSize: 16, textAlign: 'center', marginTop: spacing.md },
 });
